@@ -274,7 +274,7 @@
         '<span class="kid-meta"><b>' + esc(p.name) + '</b><small>' + AKG.ageShort(m) + ' · ' + (p.sex === 'male' ? '남아' : '여아') + '</small></span>' +
         '</button>';
     }).join('') +
-      '<button class="kid add" type="button" data-add-child="1">＋ 아이 추가</button>';
+      '<button class="kid add" type="button" data-add-child="1">＋ 추가</button>';
   }
 
   /* ─────────── 렌더: 홈 ─────────── */
