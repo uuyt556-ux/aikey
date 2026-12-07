@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP = { name: '아이키', en: 'AiKey', version: '1.1.0', contact: 'uuyt556@gmail.com' };
+  var APP = { name: '아이키', en: 'AiKey', version: '1.1.1', contact: 'uuyt556@gmail.com' };
 
   /* 구글 플레이 빌드: ?channel=play → 결제 UI 숨김 */
   var PLAY = (function () {
@@ -1441,6 +1441,13 @@
 
   /* ── 카메라 ── */
   async function startCamera() {
+    /* iOS는 사용자 제스처 안에서 권한을 물어야 하므로 카메라보다 먼저 요청한다 */
+    var permP = null;
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        permP = DeviceOrientationEvent.requestPermission();
+      }
+    } catch (e) { permP = null; }
     msShow('camera');
     var note = $('#msCamNote');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1461,7 +1468,7 @@
       v.setAttribute('playsinline', '');
       await v.play().catch(function () {});
       note.textContent = '아이 배꼽 높이에서 폰을 세워 벽과 나란히';
-      startLevel();
+      startLevel(permP);
     } catch (e) {
       var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'PermissionDeniedError');
       note.innerHTML = (denied ? '카메라 권한이 꺼져 있어요.' : '카메라를 열지 못했어요.') +
@@ -1480,7 +1487,7 @@
     stopLevel();
   }
 
-  function startLevel() {
+  function startLevel(perm) {
     stopLevel();
     var t = $('#msLevelText'), box = $('#msLevel');
     var ti = $('#msTiltText');
@@ -1501,11 +1508,15 @@
       if (ti) ti.textContent = '기울기 ' + Math.round(max) + '° (0~4°면 좋아요)';
     };
     var attach = function () { window.addEventListener('deviceorientation', M.levelHandler); };
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      DeviceOrientationEvent.requestPermission().then(function (r) {
-        attach();
-        if (r !== 'granted' && t) t.textContent = '수평계 권한이 없어요 · 화면 격자로 맞춰 주세요';
-      }).catch(function () { attach(); });
+    if (perm || (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')) {
+      var pr = perm;
+      if (!pr) { try { pr = DeviceOrientationEvent.requestPermission(); } catch (e) { pr = null; } }
+      if (pr) {
+        pr.then(function (r) {
+          attach();
+          if (r !== 'granted' && t) t.textContent = '수평계 권한이 없어요 · 화면 격자로 맞춰 주세요';
+        }).catch(function () { attach(); });
+      } else { attach(); }
     } else if (typeof DeviceOrientationEvent !== 'undefined') {
       attach();
     } else if (t) {
@@ -1759,6 +1770,8 @@
     var memo = '카메라 측정' + (avg ? ' · 2회 평균' : '');
     var same = state.records.filter(function (r) { return r.pid === p.id && r.date === date; })[0];
     if (same) {
+      if (same.h != null && same.method !== 'camera' &&
+        !confirm('그날 이미 키 기록(' + same.h.toFixed(1) + 'cm)이 있어요.\n카메라 측정값(' + cm.toFixed(1) + 'cm)으로 바꿀까요?')) return;
       same.h = cm; same.method = 'camera'; same.updatedAt = nowISO();
       if (!same.memo) same.memo = memo;
     } else {
