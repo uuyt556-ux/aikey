@@ -1,0 +1,27 @@
+{
+  "id": "/aikey/",
+  "name": "아이키 AiKey — 우리 아이 키 성장의 모든 열쇠",
+  "short_name": "아이키",
+  "description": "2017 소아청소년 성장도표 기반 성장곡선·백분위, 유전 예상 키, 성장 속도, 습관 체크, 형제 비교, 진료용 리포트, AI 성장 코칭.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#F3FBF7",
+  "theme_color": "#F3FBF7",
+  "categories": ["health", "medical", "lifestyle"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "성장 기록", "short_name": "기록", "url": "./#record", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "오늘 습관 체크", "short_name": "습관", "url": "./#habit", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "형제 비교", "short_name": "가족", "url": "./#family", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ],
+  "prefer_related_applications": false
+}
