@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light only">
+<meta name="theme-color" content="#F2FBF7">
+<meta name="description" content="우리 아이 키 성장의 모든 열쇠 — 2017 소아청소년 성장도표 기반 성장곡선·백분위, 유전 예상 키, 성장 속도, 습관 체크, 형제 비교, 진료용 리포트, AI 성장 코칭.">
+<title>아이키 AiKey — 우리 아이 키 성장의 모든 열쇠</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="아이키">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="styles.css?v=1.0.0">
+</head>
+<body>
+
+<!-- ═══════════════ 아이키 인트로 포스터 (3.0초) ═══════════════ -->
+<div class="splash" id="splash" role="dialog" aria-label="아이키 시작 화면">
+  <div class="splash-glow g1" aria-hidden="true"></div>
+  <div class="splash-glow g2" aria-hidden="true"></div>
+  <div class="splash-glow g3" aria-hidden="true"></div>
+  <div class="splash-inner">
+    <div class="splash-logo"><img src="icon-512.png" alt="아이키 로고"></div>
+    <div class="splash-brand">
+      <h1>아이키</h1>
+      <span>AiKey</span>
+    </div>
+    <p class="splash-slogan">우리 아이 키 성장의<br><b>모든 열쇠</b></p>
+    <div class="splash-chips">
+      <span>📈 성장곡선</span><span>🧬 유전 예상 키</span><span>🌙 습관 코칭</span>
+    </div>
+    <div class="splash-bar"><i></i></div>
+    <p class="splash-foot">원철프로그램연구소 · AIKEY</p>
+  </div>
+  <button class="splash-skip" type="button" id="splashSkip">건너뛰기</button>
+</div>
+
+<div class="app">
+  <header class="topbar">
+    <button class="brand" type="button" data-go="home" aria-label="아이키 홈">
+      <img src="icon-192.png" alt="" class="brand-logo">
+      <span class="brand-text"><b>아이키</b><small>AiKey</small></span>
+    </button>
+    <div class="topbar-right">
+      <button class="kid-pill" id="kidPill" type="button" aria-label="아이 전환">
+        <span class="kid-dot" id="kidDot"></span>
+        <span id="kidPillName">아이 등록</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="pass-pill" id="passPill" type="button" data-go="settings">무료</button>
+    </div>
+  </header>
+
+  <main id="main">
+
+    <!-- ══════════ 홈 ══════════ -->
+    <section class="view" id="view-home" data-view="home">
+      <div class="kids" id="kidBar"></div>
+
+      <div class="empty-onboard card" id="emptyOnboard" hidden>
+        <img src="icon-192.png" alt="" class="empty-logo">
+        <h2>우리 아이 성장 열쇠를 만들어 볼까요?</h2>
+        <p>생년월일과 성별만 넣으면 2017 소아청소년 성장도표 기준으로<br>키·몸무게·BMI 백분위와 성장곡선을 바로 보여 드려요.</p>
+        <button class="btn primary wide" id="btnFirstChild" type="button">＋ 첫 아이 등록</button>
+        <button class="btn ghost wide" id="btnSample" type="button">샘플로 먼저 둘러보기</button>
+      </div>
+
+      <div id="homeBody" hidden>
+        <div class="hero card" id="heroCard"></div>
+
+        <div class="grid-home">
+          <div class="card chart-card">
+            <div class="card-top">
+              <div class="seg" id="metricSeg">
+                <button class="on" data-metric="height" type="button">키</button>
+                <button data-metric="weight" type="button">몸무게</button>
+                <button data-metric="bmi" type="button">BMI</button>
+              </div>
+              <button class="btn ghost xs" id="btnChartInfo" type="button">표준선</button>
+            </div>
+            <div class="chart-wrap">
+              <svg id="growthChart" class="chart" role="img" aria-label="성장곡선"></svg>
+              <div class="chart-tip" id="chartTip" hidden></div>
+            </div>
+            <div class="legend" id="chartLegend"></div>
+            <p class="fine chart-note">질병관리청·대한소아청소년과학회 <b>2017 소아청소년 성장도표</b> 기준 · 점선이 또래 50백분위(P50)예요.</p>
+          </div>
+
+          <div class="side-col">
+            <div class="card mph-card" id="mphCard"></div>
+            <div class="card vel-card" id="velCard"></div>
+            <button class="card report-cta" id="btnReport" type="button">
+              <span class="rc-ico">🩺</span>
+              <span class="rc-body"><b>진료용 1장 리포트</b><small>소아과·성장클리닉에 보여 줄 요약 카드</small></span>
+              <span class="rc-arrow">›</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card coach-teaser" id="coachTeaser"></div>
+
+        <div class="section-head">
+          <h2>최근 기록</h2>
+          <button class="btn soft xs" id="btnQuickAdd" type="button">＋ 기록 추가</button>
+        </div>
+        <div class="record-list" id="recentList"></div>
+      </div>
+    </section>
+
+    <!-- ══════════ 기록 ══════════ -->
+    <section class="view" id="view-record" data-view="record">
+      <div class="view-head">
+        <h1 class="view-title">성장 기록</h1>
+        <p class="view-sub" id="recordSub">키와 몸무게를 재면 여기에 남겨 두세요.</p>
+      </div>
+
+      <div class="card form-card">
+        <div class="form-row">
+          <label class="mini-field date"><span>측정일</span><input id="recDate" type="date"></label>
+        </div>
+        <div class="form-row">
+          <label class="mini-field"><span>키 (cm)</span><input id="recH" type="text" inputmode="decimal" placeholder="예: 121.4" autocomplete="off"></label>
+          <label class="mini-field"><span>몸무게 (kg)</span><input id="recW" type="text" inputmode="decimal" placeholder="예: 23.1" autocomplete="off"></label>
+        </div>
+        <input id="recMemo" class="memo-input" type="text" placeholder="메모 (선택) 예: 12개월 정기검진" maxlength="60" autocomplete="off">
+        <div class="row-btns">
+          <button class="btn primary" id="btnSaveRec" type="button">기록 저장</button>
+          <button class="btn soft" id="btnScanSheet" type="button">📷 검진표로 자동 입력</button>
+        </div>
+        <p class="fine" id="scanHint">사진 인식은 설정에서 Gemini 키를 연결하면 쓸 수 있어요.</p>
+        <input type="file" id="scanFile" accept="image/*" hidden>
+      </div>
+
+      <div class="chips" id="recordFilter">
+        <button class="chip on" data-sort="desc" type="button">최신순</button>
+        <button class="chip" data-sort="asc" type="button">오래된순</button>
+      </div>
+
+      <div class="record-list" id="recordList"></div>
+    </section>
+
+    <!-- ══════════ 습관 ══════════ -->
+    <section class="view" id="view-habit" data-view="habit">
+      <div class="view-head">
+        <h1 class="view-title">성장 습관</h1>
+        <p class="view-sub">잠·영양·운동이 키 성장의 절반이에요. 오늘 것만 체크해요.</p>
+      </div>
+
+      <div class="card habit-head" id="habitHead"></div>
+      <div class="habit-list" id="habitList"></div>
+
+      <div class="card week-card">
+        <div class="card-h"><span class="card-ico">📅</span><div><h3>이번 주 달성률</h3><p id="weekSub">월~일 하루 5개 중 몇 개를 지켰는지</p></div></div>
+        <div class="week-bars" id="weekBars"></div>
+      </div>
+
+      <div class="card month-card">
+        <div class="card-h"><span class="card-ico">🏅</span><div><h3>이번 달</h3><p id="monthSub">30일 기준 달성률</p></div></div>
+        <div class="month-ring" id="monthRing"></div>
+      </div>
+
+      <div class="card coach-card" id="coachCard"></div>
+    </section>
+
+    <!-- ══════════ 가족 ══════════ -->
+    <section class="view" id="view-family" data-view="family">
+      <div class="view-head">
+        <h1 class="view-title">가족</h1>
+        <p class="view-sub">형제자매를 같은 월령으로 겹쳐 보고, 성장 사진을 모아요.</p>
+      </div>
+
+      <div class="card compare-card">
+        <div class="card-h"><span class="card-ico">👧👦</span><div><h3>형제자매 키 비교</h3><p>왼쪽이 태어난 날부터 같은 나이 기준이에요.</p></div></div>
+        <div class="chips" id="compareChips"></div>
+        <div class="chart-wrap">
+          <svg id="compareChart" class="chart" role="img" aria-label="형제자매 성장 비교"></svg>
+          <div class="chart-tip" id="compareTip" hidden></div>
+        </div>
+        <div class="legend" id="compareLegend"></div>
+      </div>
+
+      <div class="section-head">
+        <h2>성장 사진첩</h2>
+        <button class="btn soft xs" id="btnAddPhoto" type="button">＋ 사진</button>
+      </div>
+      <p class="fine photo-note" id="photoNote">키 재는 날 찍은 인증샷을 남겨 두면 성장 타임라인이 돼요. (기기에만 저장)</p>
+      <div class="photo-grid" id="photoGrid"></div>
+      <input type="file" id="photoInput" accept="image/*" hidden>
+    </section>
+
+    <!-- ══════════ 설정 ══════════ -->
+    <section class="view" id="view-settings" data-view="settings">
+      <div class="view-head">
+        <h1 class="view-title">설정</h1>
+        <p class="view-sub">아이 정보, AI 연결, 이용권, 백업을 관리해요.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span class="card-ico">👶</span><div><h3>아이 정보</h3><p>생년월일과 성별로 월령을 계산해요.</p></div></div>
+        <div id="childSettings"></div>
+        <div class="row-btns">
+          <button class="btn soft" id="btnAddChild2" type="button">＋ 아이 추가</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span class="card-ico">🤖</span><div><h3>Gemini AI 연결</h3><p>키가 없어도 규칙 기반 코칭은 100% 무료로 돌아가요.</p></div></div>
+        <div class="key-row">
+          <input id="apiKey" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
+          <button class="icon-btn" id="keyToggle" type="button" aria-label="키 보기">👁</button>
+        </div>
+        <div class="row-btns">
+          <button class="btn primary" id="btnSaveKey" type="button">저장</button>
+          <button class="btn soft" id="btnTestKey" type="button">연결 테스트</button>
+          <button class="btn ghost" id="btnClearKey" type="button">삭제</button>
+        </div>
+        <p class="key-status" id="keyStatus">아직 연결하지 않았어요.</p>
+        <p class="fine">키는 이 기기 브라우저에만 저장되고 서버로 보내지 않아요. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">무료 키 발급받기 ↗</a></p>
+      </div>
+
+      <div class="card pass-card" id="passCard">
+        <div class="card-h"><span class="card-ico">🎟️</span><div><h3>내 이용권</h3><p id="passDesc">무료 · 모든 기본 기능 사용 중</p></div></div>
+        <div class="plans" id="planList"></div>
+        <div class="voucher-row">
+          <input id="voucherInput" type="text" placeholder="AK-L-XXXXX" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button class="btn primary" id="btnVoucher" type="button">등록</button>
+        </div>
+        <p class="voucher-msg" id="voucherMsg">입금 후 받은 이용권 코드를 넣으면 바로 열려요.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span class="card-ico">💾</span><div><h3>데이터</h3><p id="dataSummary">아이 0 · 기록 0 · 사진 0</p></div></div>
+        <div class="row-btns">
+          <button class="btn soft" id="btnBackup" type="button">백업 내보내기</button>
+          <button class="btn soft" id="btnRestore" type="button">백업 가져오기</button>
+          <button class="btn danger-ghost" id="btnWipe" type="button">전체 삭제</button>
+        </div>
+        <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+      </div>
+
+      <div class="card about-card">
+        <div class="about-brand"><img src="icon-192.png" alt=""><div><b>아이키</b><span>AiKey · v<span id="appVersion">1.0.0</span></span></div></div>
+        <p class="fine">우리 아이 키 성장의 모든 열쇠.</p>
+        <div class="about-links">
+          <a href="privacy.html">개인정보처리방침</a>
+          <span>·</span>
+          <a href="mailto:uuyt556@gmail.com">문의 uuyt556@gmail.com</a>
+        </div>
+        <p class="fine center">ⓒ 2026 원철프로그램연구소</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" id="tabbar" aria-label="주요 메뉴">
+    <button class="tab on" data-go="home" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l8-7 8 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 11.5V19a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <span>홈</span>
+    </button>
+    <button class="tab" data-go="record" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 19.5V15l3.2-3.6 3 2.4L15 8.6l5 4.4v6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <span>기록</span>
+    </button>
+    <button class="tab" data-go="habit" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c4.3 0 7-2.7 7-6.4 0-4.5-4.6-6.9-4.6-10.6C11 6 9 8.2 9 10.4c-1.2-.6-2-1.7-2.3-2.9C5 9 5 11.2 5 13.6 5 18.3 7.7 21 12 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <span>습관</span>
+    </button>
+    <button class="tab" data-go="family" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.6" cy="8" r="2.8" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16" cy="9.4" r="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.6 19c0-2.6 2.2-4.4 5-4.4s5 1.8 5 4.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M14.6 14.9c2.4.1 4.2 1.7 4.2 4.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      <span>가족</span>
+    </button>
+    <button class="tab" data-go="settings" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.3 14.4a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.84 2.84l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.84-2.84l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.56-1.1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.84-2.84l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.84 2.84l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1.37z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+      <span>설정</span>
+    </button>
+  </nav>
+</div>
+
+<!-- ══════════ 아이 등록/수정 시트 ══════════ -->
+<div class="sheet-backdrop" id="childBackdrop" hidden></div>
+<section class="sheet" id="childSheet" hidden aria-label="아이 정보">
+  <div class="sheet-grip"></div>
+  <header class="sheet-head">
+    <button class="icon-btn" id="childClose" type="button" aria-label="닫기">✕</button>
+    <b id="childSheetTitle">아이 등록</b>
+    <button class="btn primary sm" id="childSave" type="button">저장</button>
+  </header>
+  <div class="sheet-body">
+    <label class="mini-field"><span>이름 (또는 애칭)</span><input id="cName" type="text" placeholder="예: 예솔" maxlength="12" autocomplete="off"></label>
+    <div class="form-row">
+      <div class="mini-field"><span>성별</span>
+        <div class="seg sm" id="cSex">
+          <button type="button" class="on" data-sex="female">여아</button>
+          <button type="button" data-sex="male">남아</button>
+        </div>
+      </div>
+      <label class="mini-field"><span>생년월일</span><input id="cBirth" type="date"></label>
+    </div>
+    <div class="form-row">
+      <label class="mini-field"><span>엄마 키 (cm)</span><input id="cMom" type="text" inputmode="decimal" placeholder="예: 163" autocomplete="off"></label>
+      <label class="mini-field"><span>아빠 키 (cm)</span><input id="cDad" type="text" inputmode="decimal" placeholder="예: 176" autocomplete="off"></label>
+    </div>
+    <p class="fine">부모 키를 넣으면 유전 예상 키(MPH)를 계산해 드려요. 나중에 넣어도 돼요.</p>
+    <div class="color-row" id="cColorRow"></div>
+    <button class="btn danger-ghost sm hidden" id="childDelete" type="button">이 아이 삭제</button>
+  </div>
+</section>
+
+<!-- ══════════ 기록 상세 시트 ══════════ -->
+<div class="sheet-backdrop" id="recBackdrop" hidden></div>
+<section class="sheet" id="recSheet" hidden aria-label="기록 상세">
+  <div class="sheet-grip"></div>
+  <header class="sheet-head">
+    <button class="icon-btn" id="recClose" type="button" aria-label="닫기">✕</button>
+    <b>기록</b>
+    <button class="btn danger-ghost sm" id="recDelete" type="button">삭제</button>
+  </header>
+  <div class="sheet-body" id="recSheetBody"></div>
+</section>
+
+<!-- ══════════ 진료 리포트 시트 ══════════ -->
+<div class="modal-backdrop" id="reportBackdrop" hidden>
+  <div class="modal report-modal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+    <button class="icon-btn modal-x" id="reportClose" type="button" aria-label="닫기">✕</button>
+    <h2 id="reportTitle">진료용 성장 리포트</h2>
+    <p class="modal-plan">소아과·성장클리닉에 그대로 보여 주세요.</p>
+    <div class="report-preview"><img id="reportImg" alt="성장 리포트 미리보기"></div>
+    <div class="row-btns center">
+      <button class="btn primary" id="btnReportSave" type="button">📥 이미지 저장 (PNG)</button>
+      <button class="btn soft" id="btnReportAgain" type="button">다시 만들기</button>
+    </div>
+    <p class="fine center">참고용 요약이에요. 진단은 의료진과 상담하세요.</p>
+  </div>
+</div>
+
+<!-- ══════════ 사진 추가 시트 ══════════ -->
+<div class="sheet-backdrop" id="photoBackdrop" hidden></div>
+<section class="sheet" id="photoSheet" hidden aria-label="성장 사진 추가">
+  <div class="sheet-grip"></div>
+  <header class="sheet-head">
+    <button class="icon-btn" id="photoClose" type="button" aria-label="닫기">✕</button>
+    <b>성장 사진 추가</b>
+    <button class="btn primary sm" id="photoSave" type="button">저장</button>
+  </header>
+  <div class="sheet-body">
+    <div class="photo-preview-box"><img id="photoPreview" alt="고른 사진" hidden><span id="photoEmpty">사진을 골라 주세요</span></div>
+    <button class="btn soft sm" id="photoPick" type="button">＋ 사진 고르기</button>
+    <div class="form-row">
+      <label class="mini-field"><span>찍은 날</span><input id="pDate" type="date"></label>
+      <label class="mini-field"><span>키 (선택)</span><input id="pH" type="text" inputmode="decimal" placeholder="예: 118.2"></label>
+    </div>
+    <input id="pNote" class="memo-input" type="text" placeholder="한 줄 메모 (예: 현관 키 재는 날)" maxlength="60" autocomplete="off">
+  </div>
+</section>
+
+<!-- ══════════ 사진 라이트박스 ══════════ -->
+<div class="lightbox" id="lightbox" hidden>
+  <button class="lb-close" id="lbClose" type="button" aria-label="닫기">✕</button>
+  <button class="lb-nav prev" id="lbPrev" type="button" aria-label="이전 사진">‹</button>
+  <img id="lbImg" alt="성장 사진 크게 보기">
+  <button class="lb-nav next" id="lbNext" type="button" aria-label="다음 사진">›</button>
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+
+<!-- ══════════ 결제 모달 ══════════ -->
+<div class="modal-backdrop" id="payBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="payTitle">
+    <button class="icon-btn modal-x" id="payClose" type="button" aria-label="닫기">✕</button>
+    <h2 id="payTitle">이용권 결제</h2>
+    <p class="modal-plan" id="payPlan"></p>
+    <div class="pay-amount"><b id="payAmount">4,900</b><span>원</span></div>
+    <div class="bank-box">
+      <div class="bank-row"><span>은행</span><b>카카오뱅크</b></div>
+      <div class="bank-row"><span>계좌</span><b id="bankAccount">3333-06-3329778</b><button class="btn ghost xs" id="copyAccount" type="button">복사</button></div>
+      <div class="bank-row"><span>예금주</span><b>이원철</b></div>
+    </div>
+    <ol class="pay-steps">
+      <li>위 계좌로 <b id="payAmount2">4,900원</b>을 입금해 주세요.</li>
+      <li>입금자명과 앱 이름을 <a href="mailto:uuyt556@gmail.com">uuyt556@gmail.com</a>으로 보내 주세요.</li>
+      <li>확인 후 <b>이용권 코드</b>를 보내 드려요. 설정 → 이용권 등록에 넣으면 바로 열려요.</li>
+    </ol>
+    <p class="fine center">영업일 기준 1일 이내 · 자동 결제 없음</p>
+  </div>
+</div>
+
+<!-- ══════════ AI 코칭 상세 시트 ══════════ -->
+<div class="sheet-backdrop" id="coachBackdrop" hidden></div>
+<section class="sheet tall" id="coachSheet" hidden aria-label="AI 성장 코칭">
+  <div class="sheet-grip"></div>
+  <header class="sheet-head">
+    <button class="icon-btn" id="coachClose" type="button" aria-label="닫기">✕</button>
+    <b>AI 성장 코칭</b>
+    <button class="btn ghost sm" id="coachRefresh" type="button">새로고침</button>
+  </header>
+  <div class="sheet-body" id="coachSheetBody"></div>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="data.js?v=1.0.0"></script>
+<script src="chart.js?v=1.0.0"></script>
+<script src="coach.js?v=1.0.0"></script>
+<script src="ai.js?v=1.0.0"></script>
+<script src="app.js?v=1.0.0"></script>
+</body>
+</html>
