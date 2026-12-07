@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP = { name: '아이키', en: 'AiKey', version: '1.0.0', contact: 'uuyt556@gmail.com' };
+  var APP = { name: '아이키', en: 'AiKey', version: '1.1.0', contact: 'uuyt556@gmail.com' };
 
   /* 구글 플레이 빌드: ?channel=play → 결제 UI 숨김 */
   var PLAY = (function () {
@@ -1048,6 +1048,7 @@
         '<div class="metric"><span>몸무게</span><b>' + (r.w != null ? r.w.toFixed(1) + '<em>kg</em>' : '-') + '</b></div>' +
         '<div class="metric"><span>BMI</span><b>' + (ms && ms.bmi != null ? ms.bmi.toFixed(1) : '-') + '</b></div>' +
       '</div>' + rows +
+      (r.method === 'camera' ? '<p class="fine" style="margin-top:12px">측정 방법: 📷 카메라(사진 비율 측정) · 오차 ±2~3cm</p>' : '') +
       (r.memo ? '<p class="fine" style="margin-top:12px">메모: ' + esc(r.memo) + '</p>' : '');
     openSheet('recSheet', 'recBackdrop');
   }
@@ -1095,7 +1096,10 @@
       toast('Gemini 코칭을 만들었어요.');
     } catch (e) {
       var fb = AKCoach.build(ctx);
-      body.innerHTML = coachSheetHTML(fb, p) + '<div class="coach-caution">⚠️ ' + esc(e.message || 'AI 연결에 실패했어요.') + ' 기본 코칭으로 대신했어요.</div>';
+      var why = /API 키|권한/.test((e && e.message) || '')
+        ? 'API 키가 맞지 않는 것 같아요. 설정에서 키를 다시 확인해 주세요. 기본 코칭으로 보여 드릴게요.'
+        : 'AI 연결이 잠시 안 돼 규칙 기반으로 정리했어요. 기록을 바탕으로 한 기본 코칭이에요.';
+      body.innerHTML = coachSheetHTML(fb, p) + '<div class="coach-caution">⚠️ ' + esc(why) + '</div>';
     }
   }
 
@@ -1290,7 +1294,9 @@
       if (d.note) $('#recMemo').value = d.note.slice(0, 60);
       toast((d.height || d.weight) ? '사진에서 읽었어요. 확인 후 저장해 주세요.' : '사진에서 숫자를 찾지 못했어요. 직접 넣어 주세요.', !d.height && !d.weight, 3800);
     } catch (e) {
-      toast(e.message || '사진을 읽지 못했어요.', true, 4000);
+      var km = /API 키|권한/.test((e && e.message) || '');
+      toast(km ? 'API 키가 맞지 않는 것 같아요. 설정에서 키를 확인해 주세요.'
+        : '사진을 자동으로 읽지 못했어요. 키·몸무게를 직접 넣어 주세요.', true, 4200);
     }
   }
 
@@ -1323,6 +1329,564 @@
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
       toast('리포트 이미지를 저장했어요.');
     }, 'image/png');
+  }
+
+  /* ─────────── 카메라로 키 재기 (v1.1) ───────────
+     기준물 비율 측정법: 사진 속 기준물(A4 297mm 등) 픽셀 길이와
+     머리끝~바닥 픽셀 길이의 비율로 키를 계산한다.
+     · AR·절대거리 의존 없음
+     · 사진은 메모리에서만 처리, 서버 전송 없음
+     ─────────────────────────────────────────────── */
+  var REFS = [
+    { id: 'a4', label: 'A4', note: '29.7cm', mm: 297 },
+    { id: 'a3', label: 'A3', note: '42cm', mm: 420 },
+    { id: 'ruler', label: '30cm 자', note: '30cm', mm: 300 },
+    { id: 'custom', label: '직접 입력', note: '', mm: 0 }
+  ];
+  var M = {
+    step: 'guide', ref: 'a4', refMm: 297, customCm: 30,
+    img: '', imgW: 0, imgH: 0,
+    pts: [], zoom: 1, drag: -1,
+    stream: null, levelHandler: null,
+    measurements: [], last: null, source: ''
+  };
+
+  function refLabel(mm) {
+    var found = null;
+    REFS.forEach(function (r) { if (r.mm === mm && r.id !== 'custom') found = r; });
+    if (found) return found.label + ' · ' + (mm / 10) + 'cm';
+    return '직접 입력 · ' + (mm / 10) + 'cm';
+  }
+
+  function openMeasure(opts) {
+    opts = opts || {};
+    M.pts = []; M.measurements = []; M.last = null; M.zoom = 1;
+    $('#measureRoot').hidden = false;
+    document.body.style.overflow = 'hidden';
+    renderRefChips();
+    msShow('guide');
+    if (opts.scroll) {
+      setTimeout(function () {
+        var el = document.getElementById(opts.scroll);
+        var body = $('#msGuideBody');
+        if (el && body) body.scrollTo({ top: Math.max(0, el.offsetTop - 8), behavior: 'smooth' });
+      }, 60);
+    }
+  }
+
+  function closeMeasure() {
+    stopCamera();
+    $('#measureRoot').hidden = true;
+    document.body.style.overflow = '';
+    M.pts = []; M.img = ''; M.imgW = 0; M.imgH = 0;
+    M.measurements = []; M.last = null; M.zoom = 1;
+  }
+
+  function msShow(step) {
+    M.step = step;
+    $$('#measureRoot .ms-screen').forEach(function (s) { s.classList.toggle('on', s.dataset.ms === step); });
+    var titles = { guide: '카메라로 키 재기', camera: '사진 찍기', mark: '네 점 찍기', result: '측정 결과' };
+    $('#msTitle').textContent = titles[step] || '카메라로 키 재기';
+    $('#msGuideBtn').style.visibility = (step === 'guide' ? 'hidden' : 'visible');
+    if (step !== 'camera') stopCamera();
+    if (step === 'camera' || step === 'mark') renderRefChips();
+    if (step === 'mark') {
+      updateMarkCoach();
+      requestAnimationFrame(function () { setZoom(M.zoom); fitStage(); renderMarks(); });
+    }
+    var body = $('#measureRoot .ms-screen.on .ms-body');
+    if (body) body.scrollTop = 0;
+  }
+
+  /* 기준물 고르기 (카메라·4점 화면 공용) */
+  function renderRefChips() {
+    var html = REFS.map(function (r) {
+      var on = (M.ref === r.id);
+      return '<button class="chip' + (on ? ' on' : '') + '" type="button" data-ref="' + r.id + '">' +
+        r.label + (r.note ? ' <small>' + r.note + '</small>' : '') + '</button>';
+    }).join('');
+    if (M.ref === 'custom') {
+      html += '<span class="ms-refcustom"><input type="number" inputmode="decimal" min="5" max="120" step="0.1" value="' +
+        (Math.round(M.customCm * 10) / 10) + '" aria-label="기준물 길이(cm)"><span>cm</span></span>';
+    }
+    ['#msRefPickCam', '#msRefPickMark'].forEach(function (sel) {
+      var box = $(sel);
+      if (box) box.innerHTML = html;
+    });
+  }
+
+  function setRef(id) {
+    if (id === 'custom') {
+      M.ref = 'custom';
+      if (!M.customCm) M.customCm = 30;
+      M.refMm = Math.round(M.customCm * 10);
+    } else {
+      var r = null;
+      REFS.forEach(function (x) { if (x.id === id) r = x; });
+      if (!r) return;
+      M.ref = r.id; M.refMm = r.mm;
+    }
+    renderRefChips();
+    var inp = $('#msRefPickCam input, #msRefPickMark input');
+    if (inp) { try { inp.focus(); } catch (e) {} }
+  }
+
+  function setCustomRef(val) {
+    var cm = parseFloat(String(val).replace(',', '.'));
+    if (!cm || cm < 5 || cm > 120) { toast('기준물 길이는 5~120cm 사이로 넣어 주세요.', true); return; }
+    M.customCm = cm;
+    M.refMm = Math.round(cm * 10);
+    renderRefChips();
+  }
+
+  /* ── 카메라 ── */
+  async function startCamera() {
+    msShow('camera');
+    var note = $('#msCamNote');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      note.innerHTML = '이 기기에서는 카메라를 열 수 없어요. 아래 <b>사진</b> 버튼으로 찍어 둔 사진을 골라 주세요.';
+      toast('카메라를 쓸 수 없어요. 사진으로 재 주세요.', true, 3800);
+      return;
+    }
+    stopCamera();
+    note.textContent = '카메라를 준비하고 있어요…';
+    try {
+      M.stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }
+      });
+      var v = $('#msVideo');
+      v.srcObject = M.stream;
+      v.muted = true;
+      v.setAttribute('playsinline', '');
+      await v.play().catch(function () {});
+      note.textContent = '아이 배꼽 높이에서 폰을 세워 벽과 나란히';
+      startLevel();
+    } catch (e) {
+      var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'PermissionDeniedError');
+      note.innerHTML = (denied ? '카메라 권한이 꺼져 있어요.' : '카메라를 열지 못했어요.') +
+        ' 아래 <b>사진</b> 버튼으로 찍어 둔 사진을 골라도 똑같이 잴 수 있어요.';
+      toast(denied ? '카메라 권한이 꺼져 있어요. 사진 선택으로 진행할게요.' : '카메라를 열지 못했어요. 사진 선택으로 진행할게요.', true, 4200);
+    }
+  }
+
+  function stopCamera() {
+    if (M.stream) {
+      try { M.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      M.stream = null;
+    }
+    var v = $('#msVideo');
+    if (v) { try { v.pause(); } catch (e) {} v.srcObject = null; }
+    stopLevel();
+  }
+
+  function startLevel() {
+    stopLevel();
+    var t = $('#msLevelText'), box = $('#msLevel');
+    var ti = $('#msTiltText');
+    M.levelHandler = function (e) {
+      var beta = (e && typeof e.beta === 'number') ? e.beta : NaN;
+      var gamma = (e && typeof e.gamma === 'number') ? e.gamma : NaN;
+      if (isNaN(beta) && isNaN(gamma)) {
+        box.className = 'ms-level bad';
+        t.textContent = '수평계를 쓸 수 없어요 · 화면 격자에 벽을 맞춰 주세요';
+        return;
+      }
+      var tilt = Math.abs((isNaN(beta) ? 90 : beta) - 90);
+      var roll = Math.abs(isNaN(gamma) ? 0 : gamma);
+      var max = Math.max(tilt, roll);
+      if (max <= 4) { box.className = 'ms-level ok'; t.textContent = '수평 좋아요 — 지금 찍어도 돼요'; }
+      else if (max <= 9) { box.className = 'ms-level mid'; t.textContent = '조금 기울었어요 — 폰을 살짝 세워 주세요'; }
+      else { box.className = 'ms-level bad'; t.textContent = '폰이 많이 기울었어요 — 세워서 벽과 나란히'; }
+      if (ti) ti.textContent = '기울기 ' + Math.round(max) + '° (0~4°면 좋아요)';
+    };
+    var attach = function () { window.addEventListener('deviceorientation', M.levelHandler); };
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission().then(function (r) {
+        attach();
+        if (r !== 'granted' && t) t.textContent = '수평계 권한이 없어요 · 화면 격자로 맞춰 주세요';
+      }).catch(function () { attach(); });
+    } else if (typeof DeviceOrientationEvent !== 'undefined') {
+      attach();
+    } else if (t) {
+      t.textContent = '이 브라우저는 수평계가 없어요 · 격자로 맞춰 주세요';
+    }
+  }
+
+  function stopLevel() {
+    if (M.levelHandler) {
+      try { window.removeEventListener('deviceorientation', M.levelHandler); } catch (e) {}
+      M.levelHandler = null;
+    }
+  }
+
+  function capturePhoto() {
+    var v = $('#msVideo');
+    if (!v || !v.videoWidth) { toast('카메라 화면이 아직 준비되지 않았어요. 잠시 후 다시 눌러 주세요.', true); return; }
+    var c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    var data = c.toDataURL('image/jpeg', 0.92);
+    stopCamera();
+    loadMeasureImage(data, 'camera');
+  }
+
+  function loadMeasureImage(data, source) {
+    var img = new Image();
+    img.onload = function () {
+      M.img = data; M.imgW = img.naturalWidth; M.imgH = img.naturalHeight;
+      M.pts = []; M.zoom = 1; M.source = source || '';
+      $('#msImg').src = data;
+      msShow('mark');
+      requestAnimationFrame(function () { fitStage(); renderMarks(); });
+      renderMarks();
+      updateMarkCoach();
+    };
+    img.onerror = function () { toast('사진을 읽지 못했어요. 다른 사진으로 다시 시도해 주세요.', true); };
+    img.src = data;
+  }
+
+  /* ── 4점 찍기 ── */
+  var PCOL = ['#E5A62A', '#D9822B', '#2C86C6', '#8E7BEE'];
+  var PLABEL = ['① 기준물 위 끝', '② 기준물 아래 끝', '③ 머리끝(정수리)', '④ 바닥(발뒤꿈치)'];
+  var PHINT = [
+    '벽에 붙인 종이의 <b>맨 위쪽 끝</b>을 탭하세요.',
+    '같은 종이의 <b>맨 아래쪽 끝</b>을 탭하세요. 두 점 사이가 29.7cm예요.',
+    '아이 <b>머리카락 끝(정수리)</b>을 탭하세요. 모자·머리핀은 빼 주세요.',
+    '아이 <b>발뒤꿈치가 닿은 바닥</b>을 탭하세요.'
+  ];
+
+  function markScale() {
+    var img = $('#msImg');
+    if (!img || !M.imgW) return 1;
+    var r = img.getBoundingClientRect();
+    return r.width ? (M.imgW / r.width) : 1;
+  }
+
+  function renderMarks() {
+    var svg = $('#msSvg'), img = $('#msImg');
+    if (!svg || !img || !M.imgW) return;
+    var w = M.imgW, h = M.imgH;
+    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    var s = markScale();
+    var out = [];
+    function line(a, b, col) {
+      out.push('<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y +
+        '" stroke="' + col + '" stroke-width="' + (2 * s) + '" stroke-dasharray="' + (8 * s) + ' ' + (6 * s) +
+        '" stroke-linecap="round" opacity=".95"/>');
+    }
+    if (M.pts.length >= 2) line(M.pts[0], M.pts[1], '#E5A62A');
+    if (M.pts.length >= 4) line(M.pts[2], M.pts[3], '#2C86C6');
+    M.pts.forEach(function (p, i) {
+      out.push('<circle data-mk="' + i + '" cx="' + p.x + '" cy="' + p.y + '" r="' + (16 * s) +
+        '" fill="' + PCOL[i] + '" stroke="#fff" stroke-width="' + (2.6 * s) + '" style="cursor:grab"/>');
+      out.push('<text x="' + p.x + '" y="' + (p.y + 5.6 * s) + '" text-anchor="middle" font-size="' + (17 * s) +
+        '" font-weight="800" fill="#fff" style="pointer-events:none">' + (i + 1) + '</text>');
+    });
+    svg.innerHTML = out.join('');
+  }
+
+  function updateMarkCoach() {
+    var box = $('#msMarkCoach');
+    if (!box) return;
+    var n = M.pts.length;
+    if (n < 4) {
+      box.innerHTML = '<span class="mkc-num" style="background:' + PCOL[n] + '">' + (n + 1) + '</span>' +
+        '<span class="mkc-body"><b>' + PLABEL[n] + '</b><small>' + PHINT[n] + '</small></span>';
+    } else {
+      box.innerHTML = '<span class="mkc-num" style="background:#2FBA9B">✓</span>' +
+        '<span class="mkc-body"><b>네 점을 다 찍었어요</b><small>점을 끌어 조정한 뒤 계산하기를 누르세요.</small></span>';
+    }
+    var calc = $('#msCalc');
+    if (calc) calc.disabled = (n < 4);
+  }
+
+  function stagePoint(ev) {
+    var img = $('#msImg');
+    var r = img.getBoundingClientRect();
+    var x = (ev.clientX - r.left) * (M.imgW / r.width);
+    var y = (ev.clientY - r.top) * (M.imgH / r.height);
+    return { x: Math.max(0, Math.min(M.imgW, x)), y: Math.max(0, Math.min(M.imgH, y)) };
+  }
+
+  function addPoint(p) {
+    if (M.pts.length >= 4) {
+      toast('네 점을 다 찍었어요. 점을 끌어 옮기거나 "처음부터"를 눌러 주세요.');
+      return;
+    }
+    M.pts.push(p);
+    renderMarks();
+    updateMarkCoach();
+    if (M.pts.length === 4) toast('네 점 완료! 점을 끌어 미세 조정해 보세요.', false, 3000);
+  }
+
+  function fitStage() {
+    var wrap = $('#msStageWrap'), stage = $('#msStage');
+    if (!wrap || !stage || !M.imgW || !M.imgH) return;
+    var availH = Math.max(160, wrap.clientHeight - 2);
+    var availW = Math.max(160, wrap.clientWidth - 2);
+    var baseW = Math.min(availW, availH * (M.imgW / M.imgH));
+    M.baseW = Math.max(140, Math.round(baseW));
+    stage.style.width = Math.round(M.baseW * M.zoom) + 'px';
+  }
+
+  function setZoom(z) {
+    M.zoom = Math.max(1, Math.min(4, z || 1));
+    fitStage();
+    $$('#msZoom button').forEach(function (b) { b.classList.toggle('on', Number(b.dataset.zoom) === M.zoom); });
+    requestAnimationFrame(function () { renderMarks(); centerOnLast(); });
+  }
+
+  function centerOnLast() {
+    if (M.zoom <= 1) return;
+    var wrap = $('#msStageWrap'), img = $('#msImg');
+    if (!wrap || !img || !M.pts.length) return;
+    var p = M.pts[M.pts.length - 1];
+    var r = img.getBoundingClientRect();
+    var sx = r.left + (p.x / M.imgW) * r.width;
+    var sy = r.top + (p.y / M.imgH) * r.height;
+    var wr = wrap.getBoundingClientRect();
+    wrap.scrollLeft += (sx - (wr.left + wr.width / 2));
+    wrap.scrollTop += (sy - (wr.top + wr.height / 2));
+  }
+
+  /* ── 계산 (순수 함수: 단위 테스트용) ── */
+  function measureCalc(pts, refMm, imgW, imgH) {
+    imgW = imgW || 1000; imgH = imgH || 1000;
+    if (!pts || pts.length < 4) return { ok: false, err: '네 점을 다 찍어 주세요.' };
+    var p = pts.map(function (q) {
+      return {
+        x: Math.max(0, Math.min(imgW, Number(q.x) || 0)),
+        y: Math.max(0, Math.min(imgH, Number(q.y) || 0))
+      };
+    });
+    if (!refMm || refMm < 50 || refMm > 1200) return { ok: false, err: '기준물 길이를 확인해 주세요 (5~120cm).' };
+    var refPx = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y);
+    var hPx = Math.hypot(p[3].x - p[2].x, p[3].y - p[2].y);
+    var minPx = Math.max(3, Math.min(imgW, imgH) * 0.004);
+    if (refPx < minPx) return { ok: false, err: '기준물의 두 점이 거의 같아요. 다시 찍어 주세요.' };
+    if (hPx < minPx) return { ok: false, err: '머리끝과 바닥 점이 거의 같아요. 다시 찍어 주세요.' };
+    var cm = hPx / refPx * refMm / 10;
+    if (!isFinite(cm) || cm <= 0) return { ok: false, err: '계산하지 못했어요. 점을 다시 찍어 주세요.' };
+    cm = Math.round(cm * 10) / 10;
+    var warn = '';
+    if (cm < 40 || cm > 200) warn = '값이 많이 벗어났어요. 기준물과 점 위치를 다시 확인해 주세요.';
+    else if (cm < 50 || cm > 190) warn = '조금 높거나 낮게 나왔어요. 점 위치를 한 번 더 확인해 주세요.';
+    return {
+      ok: true, cm: cm, warn: warn, refMm: refMm,
+      refPx: Math.round(refPx), hPx: Math.round(hPx),
+      ratio: Math.round((hPx / refPx) * 1000) / 1000
+    };
+  }
+
+  function doCalc() {
+    var r = measureCalc(M.pts, M.refMm, M.imgW, M.imgH);
+    if (!r.ok) { toast(r.err, true); return; }
+    M.last = r;
+    M.measurements.push(r.cm);
+    renderResult();
+    msShow('result');
+  }
+
+  function avgOf(list) {
+    if (list.length >= 2) {
+      var a = list[list.length - 2], b = list[list.length - 1];
+      return { cm: Math.round(((a + b) / 2) * 10) / 10, a: a, b: b, diff: Math.round(Math.abs(a - b) * 10) / 10 };
+    }
+    return null;
+  }
+
+  function resultValue() {
+    var avg = avgOf(M.measurements);
+    if (avg) return avg.cm;
+    return M.measurements.length ? M.measurements[M.measurements.length - 1] : 0;
+  }
+
+  function renderResult() {
+    var p = currentProfile();
+    var avg = avgOf(M.measurements);
+    var val = resultValue();
+    var box = $('#msResultBody');
+    if (!box) return;
+    var rows = '' +
+      '<div class="msr-row"><span>기준물</span><b>' + esc(refLabel(M.last.refMm)) + '</b></div>' +
+      '<div class="msr-row"><span>사진 속 비율</span><b>기준물 ' + M.last.refPx + 'px · 키 ' + M.last.hPx + 'px</b></div>' +
+      (M.measurements.length >= 2
+        ? '<div class="msr-row"><span>1차</span><b>' + M.measurements[M.measurements.length - 2].toFixed(1) + 'cm</b></div>' +
+          '<div class="msr-row"><span>2차</span><b>' + M.measurements[M.measurements.length - 1].toFixed(1) + 'cm</b></div>' +
+          '<div class="msr-row"><span>두 번의 차이</span><b>' + avg.diff.toFixed(1) + 'cm</b></div>'
+        : '');
+    var same = p ? state.records.filter(function (r) { return r.pid === p.id && r.date === todayStr(); })[0] : null;
+    box.innerHTML =
+      '<div class="msr-hero">' +
+        '<span class="msr-k">' + (avg ? '두 번 측정 평균' : '측정한 키') + '</span>' +
+        '<div class="msr-v"><b>' + val.toFixed(1) + '</b><em>cm</em></div>' +
+        '<span class="msr-err">사진 측정 오차 ±2~3cm</span>' +
+        (M.last.warn ? '<p class="msr-warn">⚠️ ' + esc(M.last.warn) + '</p>' : '') +
+      '</div>' +
+      '<div class="ms-card msr-facts">' + rows + '</div>' +
+      (avg ? '<p class="fine">두 번의 값이 ' + avg.diff.toFixed(1) + 'cm 차이 나요. ' +
+        (avg.diff >= 3 ? '3cm 이상 차이 나면 자세를 다시 맞추고 한 번 더 재 보세요.' : '1cm 안쪽이면 잘 맞은 거예요.') + '</p>' : '') +
+      '<div class="ms-card ms-savebox">' +
+        '<div class="msr-row"><span>아이</span><b>' + esc(p ? p.name : '등록된 아이 없음') + '</b></div>' +
+        '<label class="mini-field" style="margin-top:8px"><span>측정일</span><input id="msSaveDate" type="date" value="' + todayStr() + '"></label>' +
+        (same ? '<p class="fine">같은 날 기록이 있어요. 저장하면 그날 키를 새 값으로 바꿔요.</p>' : '') +
+        '<button class="btn primary wide" id="msSave" type="button" style="margin-top:10px">기록에 저장</button>' +
+      '</div>' +
+      '<div class="row-btns">' +
+        '<button class="btn soft" id="msAgain" type="button">같은 사진에서 다시 재기</button>' +
+        '<button class="btn ghost" id="msRetake" type="button">다시 찍기</button>' +
+        '<button class="btn ghost" id="msToGuide" type="button">사용법 보기</button>' +
+      '</div>' +
+      '<div class="ms-warn-box">' +
+        '<b>사진 측정은 ±2~3cm 오차가 있어요.</b>' +
+        '<p>같은 자세로 두 번 재서 평균을 권장합니다. 성장 추이를 보는 데 쓰고, 진료 기록은 병원 측정값을 써 주세요.</p>' +
+        '<button class="ms-link" type="button" data-ms-guide="msAccuracy">왜 오차가 있나요? ›</button>' +
+      '</div>';
+  }
+
+  function saveMeasureRecord() {
+    var p = currentProfile();
+    if (!p) { toast('먼저 아이를 등록해 주세요.', true); return; }
+    var dateEl = $('#msSaveDate');
+    var date = (dateEl && dateEl.value) || todayStr();
+    var cm = resultValue();
+    if (!cm) { toast('측정값이 없어요. 다시 재 주세요.', true); return; }
+    if (cm < 30 || cm > 220) { toast('이 값은 그대로 저장하기 어려워요. 점 위치를 확인하고 다시 재 주세요.', true, 4200); return; }
+    if (AKG.parseDate(date) > new Date()) { toast('측정일을 다시 확인해 주세요.', true); return; }
+    var avg = avgOf(M.measurements);
+    var memo = '카메라 측정' + (avg ? ' · 2회 평균' : '');
+    var same = state.records.filter(function (r) { return r.pid === p.id && r.date === date; })[0];
+    if (same) {
+      same.h = cm; same.method = 'camera'; same.updatedAt = nowISO();
+      if (!same.memo) same.memo = memo;
+    } else {
+      state.records.push({
+        id: uid(), pid: p.id, date: date, h: cm, w: null,
+        memo: memo, method: 'camera', createdAt: nowISO()
+      });
+    }
+    saveState();
+    closeMeasure();
+    refreshAll();
+    go('home');
+    toast(p.name + ' 키 ' + cm.toFixed(1) + 'cm를 기록에 저장했어요. 성장곡선에 바로 반영됐어요.', false, 3400);
+  }
+
+  function againSamePhoto() {
+    M.pts = []; M.zoom = 1;
+    msShow('mark');
+    setZoom(1);
+    updateMarkCoach();
+    toast('같은 사진에서 한 번 더 재 보세요. 두 값의 평균을 보여 드려요.', false, 3200);
+  }
+
+  function retake() {
+    M.pts = []; M.img = '';
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) startCamera();
+    else { msShow('guide'); $('#msFile').click(); }
+  }
+
+  function bindMeasure() {
+    var root = $('#measureRoot');
+    if (!root) return;
+    $('#msClose').addEventListener('click', closeMeasure);
+    $('#msGuideBtn').addEventListener('click', function () { msShow('guide'); });
+    $('#msStartCam').addEventListener('click', function () { M.measurements = []; startCamera(); });
+    $('#msStartCam2').addEventListener('click', function () { M.measurements = []; startCamera(); });
+    $('#btnMeasure').addEventListener('click', function () { openMeasure({}); });
+    $('#btnMeasureHelp').addEventListener('click', function () { openMeasure({ scroll: 'msHow' }); });
+    $('#msStartFile').addEventListener('click', function () { $('#msFile').click(); });
+    $('#msCamFile').addEventListener('click', function () { $('#msFile').click(); });
+    $('#msShutter').addEventListener('click', capturePhoto);
+    $('#msCamGuide').addEventListener('click', function () { msShow('guide'); });
+    $('#msUndo').addEventListener('click', function () {
+      if (!M.pts.length) { toast('되돌릴 점이 없어요.'); return; }
+      M.pts.pop(); renderMarks(); updateMarkCoach();
+    });
+    $('#msReset').addEventListener('click', function () {
+      M.pts = []; setZoom(1); renderMarks(); updateMarkCoach();
+    });
+    $('#msCalc').addEventListener('click', doCalc);
+    $('#msFile').addEventListener('change', async function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        var img = await compressImage(f, 1600, 0.9);
+        loadMeasureImage(img.data, 'file');
+      } catch (err) { toast('사진을 읽지 못했어요. 다른 사진으로 시도해 주세요.', true); }
+    });
+
+    root.addEventListener('click', function (e) {
+      var refBtn = e.target.closest('[data-ref]');
+      if (refBtn) { setRef(refBtn.dataset.ref); return; }
+      var z = e.target.closest('#msZoom button');
+      if (z) { setZoom(Number(z.dataset.zoom)); return; }
+      var g = e.target.closest('[data-ms-guide]');
+      if (g) {
+        msShow('guide');
+        setTimeout(function () {
+          var el = document.getElementById(g.dataset.msGuide);
+          var body = $('#msGuideBody');
+          if (el && body) body.scrollTo({ top: Math.max(0, el.offsetTop - 8), behavior: 'smooth' });
+        }, 40);
+        return;
+      }
+      if (e.target.closest('#msAgain')) { againSamePhoto(); return; }
+      if (e.target.closest('#msRetake')) { retake(); return; }
+      if (e.target.closest('#msToGuide')) { msShow('guide'); return; }
+      if (e.target.closest('#msSave')) { saveMeasureRecord(); return; }
+    });
+
+    root.addEventListener('change', function (e) {
+      if (e.target && e.target.matches('#msRefPickCam input, #msRefPickMark input')) setCustomRef(e.target.value);
+    });
+
+    /* 4점 찍기: 탭으로 추가, 끌어서 미세 조정 */
+    var stage = $('#msStage');
+    stage.addEventListener('pointerdown', function (e) {
+      var hit = e.target.closest('[data-mk]');
+      if (!hit) return;
+      M.drag = Number(hit.dataset.mk);
+      try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    stage.addEventListener('pointermove', function (e) {
+      if (M.drag < 0) return;
+      M.pts[M.drag] = stagePoint(e);
+      renderMarks();
+      e.preventDefault();
+    });
+    stage.addEventListener('pointerup', function (e) {
+      if (M.drag >= 0) { M.drag = -1; updateMarkCoach(); return; }
+      if (e.target.closest('[data-mk]')) return;
+      addPoint(stagePoint(e));
+    });
+    stage.addEventListener('pointercancel', function () { M.drag = -1; });
+
+    /* 손가락 두 개로 확대 */
+    var wrap = $('#msStageWrap');
+    var pinch = null;
+    function dist(t) {
+      var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
+      return Math.hypot(dx, dy);
+    }
+    wrap.addEventListener('touchstart', function (e) {
+      if (e.touches.length === 2) pinch = { d: dist(e.touches), z: M.zoom };
+    }, { passive: true });
+    wrap.addEventListener('touchmove', function (e) {
+      if (e.touches.length === 2 && pinch && pinch.d > 0) {
+        setZoom(pinch.z * (dist(e.touches) / pinch.d));
+        if (e.cancelable) e.preventDefault();
+      }
+    }, { passive: false });
+    wrap.addEventListener('touchend', function (e) { if (e.touches.length < 2) pinch = null; });
+
+    window.addEventListener('resize', function () {
+      if (M.step === 'mark') { fitStage(); renderMarks(); }
+    });
   }
 
   /* ─────────── 스플래시 ─────────── */
@@ -1630,6 +2194,7 @@
     $('#recDate').value = todayStr();
     $('#appVersion').textContent = APP.version;
     bind();
+    bindMeasure();
     renderKidBar();
     renderChrome();
     var hash = (location.hash || '').replace('#', '');
@@ -1644,7 +2209,12 @@
     }
     startSplash();
 
-    window.__aikey = { state: state, render: refreshAll, go: go, buildReport: buildReport };
+    window.__aikey = { state: state, render: refreshAll, go: go, buildReport: buildReport, version: APP.version };
+    window.__akMeasure = {
+      open: openMeasure, show: msShow, calc: measureCalc, state: M,
+      loadImage: loadMeasureImage, setRef: setRef, save: saveMeasureRecord,
+      close: closeMeasure, stopCamera: stopCamera, fit: fitStage
+    };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
