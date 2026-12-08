@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP = { name: '아이키', en: 'AiKey', version: '1.1.1', contact: 'uuyt556@gmail.com' };
+  var APP = { name: '아이키', en: 'AiKey', version: '1.1.3', contact: 'uuyt556@gmail.com' };
 
   /* 구글 플레이 빌드: ?channel=play → 결제 UI 숨김 */
   var PLAY = (function () {
@@ -1465,9 +1465,9 @@
       var v = $('#msVideo');
       v.srcObject = M.stream;
       v.muted = true;
-      v.setAttribute('playsinline', '');
+      v.setAttribute('playsinline', ''); if (v.readyState < 1) { await new Promise(function (res) { var done = function () { v.removeEventListener('loadedmetadata', done); res(); }; v.addEventListener('loadedmetadata', done); setTimeout(res, 1500); }); }
       await v.play().catch(function () {});
-      note.textContent = '아이 배꼽 높이에서 폰을 세워 벽과 나란히';
+      note.textContent = '동그란 촬영 버튼을 누른 뒤, 다음 화면에서 4점을 찍어요';
       startLevel(permP);
     } catch (e) {
       var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'PermissionDeniedError');
@@ -1502,10 +1502,10 @@
       var tilt = Math.abs((isNaN(beta) ? 90 : beta) - 90);
       var roll = Math.abs(isNaN(gamma) ? 0 : gamma);
       var max = Math.max(tilt, roll);
-      if (max <= 4) { box.className = 'ms-level ok'; t.textContent = '수평 좋아요 — 지금 찍어도 돼요'; }
-      else if (max <= 9) { box.className = 'ms-level mid'; t.textContent = '조금 기울었어요 — 폰을 살짝 세워 주세요'; }
-      else { box.className = 'ms-level bad'; t.textContent = '폰이 많이 기울었어요 — 세워서 벽과 나란히'; }
-      if (ti) ti.textContent = '기울기 ' + Math.round(max) + '° (0~4°면 좋아요)';
+      if (max <= 6) { box.className = 'ms-level ok'; t.textContent = '수평 좋아요 — 지금 찍어도 돼요'; }
+      else if (max <= 15) { box.className = 'ms-level mid'; t.textContent = '조금 기울었어요 — 폰을 살짝 세워 주세요'; }
+      else { box.className = 'ms-level bad'; t.textContent = '많이 기울었어요 (그래도 촬영 가능)'; }
+      if (ti) ti.textContent = '기울기 ' + Math.round(max) + '° (0~6°면 좋아요 · 기울어도 찍혀요)';
     };
     var attach = function () { window.addEventListener('deviceorientation', M.levelHandler); };
     if (perm || (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')) {
@@ -1533,11 +1533,11 @@
 
   function capturePhoto() {
     var v = $('#msVideo');
-    if (!v || !v.videoWidth) { toast('카메라 화면이 아직 준비되지 않았어요. 잠시 후 다시 눌러 주세요.', true); return; }
+    if (!v || !v.videoWidth || !v.videoHeight) { if (v && v.srcObject) { try { v.play(); } catch (e) {} } toast('카메라 화면이 아직 준비되지 않았어요. 잠시 후 다시 눌러 주세요.', true); return; }
     var c = document.createElement('canvas');
-    c.width = v.videoWidth; c.height = v.videoHeight;
-    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-    var data = c.toDataURL('image/jpeg', 0.92);
+    var w = v.videoWidth, h = v.videoHeight, maxSide = 1600; if (w > maxSide || h > maxSide) { var ratio = Math.min(maxSide / w, maxSide / h); w = Math.round(w * ratio); h = Math.round(h * ratio); } c.width = w; c.height = h;
+    var ctx = c.getContext('2d'); if (!ctx) { toast('사진 촬영에 실패했어요. 아래 📁 사진 버튼으로 찍은 사진을 골라 주세요.', true, 4000); return; } ctx.drawImage(v, 0, 0, w, h);
+    var data = ''; try { data = c.toDataURL('image/jpeg', 0.9); } catch (e1) { data = ''; } if (!data || data.length < 100) { if (c.toBlob) { c.toBlob(function (blob) { if (!blob) { toast('사진을 저장하지 못했어요. 아래 📁 사진 버튼으로 찍은 사진을 골라 주세요.', true, 4000); return; } loadMeasureImage(URL.createObjectURL(blob), 'camera'); }, 'image/jpeg', 0.9); return; } toast('사진 촬영에 실패했어요. 아래 📁 사진 버튼으로 찍은 사진을 골라 주세요.', true, 4000); return; }
     stopCamera();
     loadMeasureImage(data, 'camera');
   }
