@@ -695,4 +695,7 @@ img { max-width: 100%; display: block; }
   .ms-bar, .ms-screen { width: min(760px, 100%); max-width: 760px; margin-left: auto; margin-right: auto; }
   .ms-screen { background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 18px 40px -30px rgba(31,90,74,.5); }
   .ms-bar { background: #fff; }
-}
+}.ms-shutter { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; display: grid; place-items: center; padding: 0; }
+.ms-shutter span { font-size: 12px; font-weight: 800; color: var(--mint-d); pointer-events: none; }
+
+
