@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP = { name: '아이키', en: 'AiKey', version: '1.1.3', contact: 'uuyt556@gmail.com' };
+  var APP = { name: '아이키', en: 'AiKey', version: '1.1.4', contact: 'uuyt556@gmail.com' };
 
   /* 구글 플레이 빌드: ?channel=play → 결제 UI 숨김 */
   var PLAY = (function () {
@@ -278,6 +278,27 @@
   }
 
   /* ─────────── 렌더: 홈 ─────────── */
+  function isSampleMode() {
+    if (state.isSample) return true;
+    return (state.profiles || []).some(function (p) {
+      return p.isSample || p.name === '첫째' || p.name === '둘째';
+    });
+  }
+
+  function clearSample() {
+    if (!confirm('샘플 데이터를 모두 비우고 내 아이를 새로 등록할까요?')) return;
+    state.profiles = [];
+    state.records = [];
+    state.habits = {};
+    state.photos = [];
+    state.current = null;
+    state.isSample = false;
+    saveState();
+    refreshAll();
+    toast('샘플을 비웠어요. 우리 아이를 등록해 주세요.');
+    openChildSheet(null);
+  }
+
   function renderHome() {
     renderKidBar();
     var p = currentProfile();
@@ -285,6 +306,7 @@
     $('#emptyOnboard').hidden = !empty;
     $('#homeBody').hidden = empty;
     if (empty) return;
+    if ($('#sampleBanner')) $('#sampleBanner').hidden = !isSampleMode();
 
     var rec = latestRecord(p.id);
     var ms = metricsOf(p, rec);
@@ -1246,8 +1268,9 @@
       var d = new Date(now.getFullYear(), now.getMonth() - months, Math.max(1, Math.min(28, now.getDate())));
       return AKG.ymd(d);
     }
-    var c1 = { id: uid(), name: '첫째', birth: birthOf(92), sex: 'female', momH: 163, dadH: 176, color: COLORS[0], createdAt: nowISO() };
-    var c2 = { id: uid(), name: '둘째', birth: birthOf(52), sex: 'male', momH: 163, dadH: 176, color: COLORS[1], createdAt: nowISO() };
+    var c1 = { id: uid(), name: '첫째', birth: birthOf(92), sex: 'female', momH: 163, dadH: 176, color: COLORS[0], isSample: true, createdAt: nowISO() };
+    var c2 = { id: uid(), name: '둘째', birth: birthOf(52), sex: 'male', momH: 163, dadH: 176, color: COLORS[1], isSample: true, createdAt: nowISO() };
+    state.isSample = true;
     state.profiles.push(c1, c2);
     state.current = c1.id;
     [[c1, 55], [c2, 47]].forEach(function (pair) {
@@ -1275,7 +1298,7 @@
     state.habits[c1.id] = map;
     saveState();
     refreshAll();
-    toast('샘플(첫째·둘째)을 넣었어요. 정보 수정에서 이름을 바꾸면 우리 아이 기록이 돼요.', false, 3600);
+    toast('샘플(첫째·둘째)을 넣었어요. 둘러본 뒤 상단 [샘플 비우기]를 누르면 내 아이를 새로 등록할 수 있어요.', false, 3800);
   }
 
   /* ─────────── 스캔 ─────────── */
@@ -1947,6 +1970,7 @@
       var ed = e.target.closest('[data-edit-child]');
       if (ed) { openChildSheet(ed.dataset.editChild); return; }
       if (e.target.closest('#btnSample')) { seedSample(); return; }
+      if (e.target.closest('#btnClearSample')) { clearSample(); return; }
       var mphBtn = e.target.closest('[data-mph-save]');
       if (mphBtn) {
         var p0 = profileById(mphBtn.dataset.mphSave);
