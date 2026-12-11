@@ -7,15 +7,29 @@
 (function () {
   'use strict';
 
-  var APP = { name: '아이키', en: 'AiKey', version: '1.1.4', contact: 'uuyt556@gmail.com' };
+  var APP = { name: '아이키', en: 'AiKey', version: '1.1.5', contact: 'uuyt556@gmail.com' };
 
-  /* 구글 플레이 빌드: ?channel=play → 결제 UI 숨김 */
+  /* ─────────── 구글 플레이(TWA) 빌드 여부 ───────────
+     플레이 정책상 앱 안에서 계좌이체 같은 외부 결제를 팔 수 없습니다.
+     ?channel=play 로 열리거나, Digital Goods API(getDigitalGoodsService)가 있는
+     플레이 앱 환경이면 '플레이 모드'로 보고 계좌이체·이용권 코드 UI 대신
+     Google Play 인앱결제(billing.js)를 씁니다. (웹은 종전과 똑같이 동작)
+     · PLAY_PAID_GATE = false 로 두면 예전처럼 플레이 빌드도 전 기능 무료로 돌아갑니다(비상 스위치). */
+  var PLAY_PAID_GATE = true;
   var PLAY = (function () {
     var v = '';
     try { v = new URLSearchParams(location.search).get('channel') || ''; } catch (e) { v = ''; }
-    return v === 'play';
+    if (v === 'play') return true;
+    /* 안전망: 주소의 channel 파라미터가 사라져도 플레이 앱 안이면 플레이 모드 유지 */
+    return !!(window.getDigitalGoodsService && window.PaymentRequest);
   })();
+  var PLAY_FREE = PLAY && !PLAY_PAID_GATE;
   if (PLAY) { try { document.documentElement.classList.add('channel-play'); } catch (e) {} }
+
+  /* 예전 플레이 빌드(결제 모듈이 없는 v1.0.x·v1.1.1)는 결제를 열 수 없으므로 잠그지 않고 그대로 무료로 둡니다.
+     → 그런 앱은 "최신 버전으로 업데이트하면 결제할 수 있어요" 안내를 보여 줍니다. 새 빌드(v1.1.5)는 영향 없음. */
+  var PLAY_LEGACY_FREE = true;
+  function playBillingReady() { return !!(window.AKBilling && window.AKBilling.supported()); }
 
   var PHOTO_FREE = 30;
   var K = {
@@ -95,7 +109,8 @@
     nickname: '',
     pass: null,
     ui: { view: 'home', metric: 'height', sort: 'desc', compare: [], bands: true },
-    payPlan: 'year'
+    payPlan: 'year',
+    paySku: ''
   };
 
   function loadState() {
@@ -259,7 +274,7 @@
     $('#kidPillName').textContent = p ? p.name : '아이 등록';
     $('#kidDot').style.background = p ? colorOf(p) : '#C8D8D2';
     var pill = $('#passPill');
-    if (PLAY) { pill.textContent = '무료'; pill.classList.remove('pro'); }
+    if (playFree()) { pill.textContent = '무료'; pill.classList.remove('pro'); }
     else if (state.pass) { pill.textContent = '프리미엄'; pill.classList.add('pro'); }
     else { pill.textContent = '무료'; pill.classList.remove('pro'); }
   }
@@ -654,10 +669,17 @@
 
     /* 이용권 */
     var desc = $('#passDesc');
-    if (state.pass) {
+    if (playFree()) {
+      desc.textContent = 'Google Play 버전 · 모든 기본 기능 무료';
+    } else if (state.pass) {
       var plan = PLANS[state.pass.plan] || PLANS.month;
       var left = state.pass.expiresAt ? daysLeft(state.pass.expiresAt) : null;
-      desc.textContent = '프리미엄 · ' + plan.name + (state.pass.expiresAt ? ' · ' + state.pass.expiresAt.slice(0, 10) + '까지' : ' · 평생');
+      desc.textContent = '프리미엄 · ' + plan.name +
+        (state.pass.expiresAt ? ' · ' + state.pass.expiresAt.slice(0, 10) + '까지' : ' · 평생') +
+        (left != null ? ' · D-' + left : '') +
+        (state.pass.mode === 'play' ? ' · Google Play' : '');
+    } else if (PLAY) {
+      desc.textContent = '무료 · 기본 기능 전부 사용 · Google Play에서 프리미엄을 열 수 있어요';
     } else {
       desc.textContent = '무료 · 모든 기본 기능 사용 중';
     }
@@ -670,11 +692,31 @@
   function renderPlans() {
     var box = $('#planList');
     if (!box) return;
+    if (PLAY && !PLAY_FREE) { renderPlayPlans(box); return; }
     box.innerHTML = Object.keys(PLANS).map(function (k) {
       var pl = PLANS[k];
       return '<button class="plan' + (k === 'life' ? ' pop' : '') + '" type="button" data-plan="' + k + '">' +
         '<span class="p-body"><b>' + pl.name + (pl.badge ? ' <span class="p-badge">' + pl.badge + '</span>' : '') + '</b><small>' + pl.cycle + '</small></span>' +
         '<span class="p-price">' + won(pl.price) + '원<small>' + (pl.months ? (pl.months === 12 ? '연 결제' : '월 결제') : '1회') + '</small></span>' +
+        '</button>';
+    }).join('');
+  }
+
+  /* 플레이 모드 요금제 — Play Console 상품 3종. 가격은 Play가 주는 현지 가격을 우선 표시합니다 */
+  function renderPlayPlans(box) {
+    if (!window.AKBilling) { box.innerHTML = ''; return; }
+    var B = window.AKBilling;
+    box.innerHTML = B.ORDER.map(function (sku) {
+      var meta = B.SKUS[sku], info = B.info(sku);
+      var cur = !!(state.pass && state.pass.sku === sku);
+      var badge = meta.plan === 'year' ? ' <span class="p-badge">가장 인기</span>'
+        : (meta.plan === 'life' ? ' <span class="p-badge">한 번이면 끝</span>' : '');
+      var line = info.trialDays > 0
+        ? '<span class="p-trial">' + info.trialDays + '일 무료 체험 후 ' + info.priceText + ' / ' + meta.unit + '</span>'
+        : '<small>' + esc(meta.cycle) + '</small>';
+      return '<button class="plan' + (meta.plan === 'life' ? ' pop' : '') + '" type="button" data-sku="' + sku + '">' +
+        '<span class="p-body"><b>' + esc(meta.name) + badge + (cur ? ' <span class="p-badge">이용 중</span>' : '') + '</b>' + line + '</span>' +
+        '<span class="p-price">' + info.priceText + '<small>' + (meta.plan === 'life' ? '1회' : (meta.plan === 'year' ? '연 결제' : '월 결제')) + '</small></span>' +
         '</button>';
     }).join('');
   }
@@ -700,7 +742,8 @@
     if (p.expiresAt && new Date(p.expiresAt).getTime() < Date.now()) { localStorage.removeItem(K.pass); return null; }
     return p;
   }
-  function isPremium() { return PLAY || !!state.pass; }
+  function playFree() { return PLAY_FREE || (PLAY && PLAY_LEGACY_FREE && !playBillingReady()); }
+  function isPremium() { return playFree() || !!state.pass; }
   function vHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
@@ -963,7 +1006,10 @@
     state.ui.view = view;
     $$('.view').forEach(function (v) { v.classList.toggle('on', v.dataset.view === view); });
     $$('.tab').forEach(function (t) { t.classList.toggle('on', t.dataset.go === view); });
-    try { history.replaceState(null, '', '#' + view); } catch (e) {}
+    /* 주소의 쿼리(?channel=play 등)를 지우지 않고 해시만 바꿉니다 — 지우면 플레이 모드가 풀립니다 */
+    try {
+      if (location.hash !== '#' + view) history.replaceState(null, '', location.pathname + location.search + '#' + view);
+    } catch (e) {}
     window.scrollTo({ top: 0, behavior: 'smooth' });
     refreshView(view);
   }
@@ -2010,6 +2056,8 @@
       }
       var ph = e.target.closest('[data-photo]');
       if (ph) { openLightbox(ph.dataset.photo); return; }
+      var skuBtn = e.target.closest('[data-sku]');
+      if (skuBtn) { openPlayPay(skuBtn.dataset.sku); return; }
       var planBtn = e.target.closest('[data-plan]');
       if (planBtn) { openPay(planBtn.dataset.plan); return; }
       if (e.target.closest('[data-coach-deep]')) { deepCoach(); return; }
@@ -2213,16 +2261,157 @@
     /* 결제 모달 */
     $('#payClose').addEventListener('click', function () { $('#payBackdrop').hidden = true; });
     $('#payBackdrop').addEventListener('click', function (e) { if (e.target.id === 'payBackdrop') $('#payBackdrop').hidden = true; });
+    if ($('#btnPlayBuy')) $('#btnPlayBuy').addEventListener('click', playBuy);
+    if ($('#btnRestorePurchases')) $('#btnRestorePurchases').addEventListener('click', restorePlay);
   }
 
   function openPay(planId) {
-    if (PLAY) { toast('이 버전에서는 모든 기능을 무료로 써요.'); return; }
+    if (playFree()) { toast('이 버전에서는 모든 기능을 무료로 써요.'); return; }
+    if (PLAY) { openPlayPay(skuOfPlan(planId)); return; }   /* 플레이 빌드: 계좌 대신 Google Play 결제 */
     var pl = PLANS[planId] || PLANS.year;
-    state.payPlan = planId;
+    state.payPlan = pl.id;
     $('#payPlan').textContent = pl.name + ' · ' + pl.cycle;
     $('#payAmount').textContent = won(pl.price);
     $('#payAmount2').textContent = won(pl.price) + '원';
     $('#payBackdrop').hidden = false;
+  }
+  function skuOfPlan(planId) {
+    var B = window.AKBilling;
+    if (!B) return '';
+    var id = planId || 'year';
+    for (var i = 0; i < B.ORDER.length; i++) {
+      if (B.SKUS[B.ORDER[i]].plan === id) return B.ORDER[i];
+    }
+    return B.ORDER[1];
+  }
+
+  /* ─────────── 플레이 모드 결제 ─────────── */
+  function applyPlayPass(pass) {
+    if (!pass) return;
+    state.pass = pass;
+    set(K.pass, pass);
+    renderChrome();
+    renderSettings();
+  }
+  function scorePass(p) {
+    if (!p) return 0;
+    if (!p.expiresAt) return 9e15;   /* 평생 */
+    return new Date(p.expiresAt).getTime();
+  }
+  /* 상품 하나의 결제 안내 모달 — 계좌 안내 자리에 Google Play 결제 버튼을 보여 줍니다 */
+  function openPlayPay(sku) {
+    var B = window.AKBilling;
+    if (!B || !B.SKUS[sku]) { toast('상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요', true); return; }
+    var meta = B.SKUS[sku], info = B.info(sku);
+    state.payPlan = meta.plan;
+    state.paySku = sku;
+    $('#payPlan').textContent = meta.name + ' · ' + meta.cycle;
+    $('#payPlayAmount').textContent = info.priceText;
+    $('#payPlayNote').textContent = info.trialDays > 0
+      ? info.trialDays + '일 무료 체험 후 ' + info.priceText + '이 매월 결제돼요. 체험 기간에도 프리미엄 기능을 모두 쓸 수 있고, 체험 전에 해지하면 결제되지 않아요.'
+      : (meta.type === 'subs' ? info.priceText + '이 매월 자동 결제돼요. Play 스토어 구독에서 언제든 해지할 수 있어요.'
+        : info.priceText + '을 한 번만 결제해요. 추가 결제는 없어요.');
+    var btn = $('#btnPlayBuy');
+    if (btn) { btn.disabled = !B.supported(); btn.textContent = B.supported() ? 'Google Play로 결제' : '플레이스토어 앱에서 결제할 수 있어요'; }
+    $('#payBackdrop').hidden = false;
+  }
+  function playBuy() {
+    var B = window.AKBilling, sku = state.paySku;
+    if (!B || !sku) return;
+    if (!B.supported()) { toast('지금 환경에서는 스토어 결제를 열 수 없어요. 플레이스토어에서 설치한 앱에서 이용해 주세요', true); return; }
+    var btn = $('#btnPlayBuy');
+    if (btn) btn.disabled = true;
+    toast('Google Play 결제창을 여는 중…');
+    B.purchase(sku).then(function (res) {
+      var r = B.passOf(res, state.pass, false);
+      if (!r.ok) { toast(r.msg || '결제를 반영하지 못했어요', true); return; }
+      applyPlayPass(r.pass);
+      $('#payBackdrop').hidden = true;
+      var plan = PLANS[r.pass.plan] || PLANS.month;
+      toast(r.already ? '이미 적용된 이용권이에요'
+        : '아이키 프리미엄을 열었어요 · ' + plan.name +
+          (r.pass.expiresAt ? ' · ' + B.fmtDate(r.pass.expiresAt) + '까지' : ' · 평생 이용'), false, 3600);
+    }).catch(function (err) {
+      var name = err && err.name;
+      if (name === 'AbortError' || name === 'NotAllowedError') { toast('결제를 취소했어요'); return; }
+      if (err && err.message === 'unsupported') { toast('지금 환경에서는 스토어 결제를 열 수 없어요', true); return; }
+      if (window.console && console.warn) { console.warn('[play] purchase failed:', name, err && err.message, B._svcErr); }
+      toast('결제를 마치지 못했어요. 잠시 후 다시 시도해 주세요', true);
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+  /* 구매 복원 — 이 Google 계정에 남은 이용권을 다시 적용합니다 */
+  function restorePlay() {
+    var B = window.AKBilling;
+    if (!B) return;
+    if (!B.supported()) { toast('지금 환경에서는 구매 복원을 할 수 없어요. 플레이스토어에서 설치한 앱에서 이용해 주세요', true); return; }
+    var btn = $('#btnRestorePurchases');
+    if (btn) btn.disabled = true;
+    toast('Google Play 구매 내역을 확인하는 중…');
+    B.restore().then(function (list) {
+      if (!list.length) { restoreNoPlayEntitlement('이 Google 계정으로 구매한 이용권이 없어요'); return; }
+      /* 여러 건이면 남는 기간이 긴 상품을 마지막에 적용해 최종 이용권이 되게 합니다 */
+      var rank = { month: 1, year: 2, life: 3 };
+      list.sort(function (a, b) {
+        return (rank[B.SKUS[a.sku].plan] || 0) - (rank[B.SKUS[b.sku].plan] || 0);
+      });
+      var best = null;
+      list.forEach(function (p) {
+        var r = B.passOf(p, state.pass, true);
+        if (!r.ok || !r.pass) return;
+        applyPlayPass(r.pass);
+        if (!best || scorePass(r.pass) > scorePass(best.pass)) best = r;
+      });
+      if (!best) { restoreNoPlayEntitlement('복원할 이용권을 찾지 못했어요'); return; }
+      var plan = PLANS[best.pass.plan] || PLANS.month;
+      toast(best.already ? '구매한 이용권이 이미 적용돼 있어요'
+        : plan.name + '을 복원했어요' +
+          (best.pass.expiresAt ? ' · ' + B.fmtDate(best.pass.expiresAt) + '까지' : ' · 평생 이용'), false, 3600);
+    }).catch(function () {
+      /* 네트워크·Digital Goods API 실패 — 확인하지 못했으므로 기존 이용권은 그대로 둡니다 */
+      toast('구매 복원을 마치지 못했어요. 잠시 후 다시 시도해 주세요', true);
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+  /* Play에 되살릴 이용권이 없을 때(환불·해지·만료) — 이 기기의 '플레이' 이용권만 무료로 돌립니다 */
+  function restoreNoPlayEntitlement(fallback) {
+    if (state.pass && state.pass.mode === 'play') {
+      state.pass = null;
+      try { localStorage.removeItem(K.pass); } catch (e) {}
+      renderChrome();
+      renderSettings();
+      toast('Google Play에 활성 이용권이 없어 무료 회원으로 돌아왔어요');
+      return;
+    }
+    toast(fallback);
+  }
+
+  /* ─────────── 플레이 빌드 마무리 정리 ───────────
+     결제 모달을 지우지 않고, 계좌·입금 안내 자리에 Google Play 결제 안내를 보여 줍니다. */
+  function applyPlayMode() {
+    if (!PLAY) return;
+    var web = $('#payWeb'), play = $('#payPlay'), title = $('#payTitle');
+    if (web) web.hidden = true;
+    if (play) play.hidden = false;
+    if (title) title.textContent = 'Google Play 결제';
+    /* 계좌이체·이용권 코드는 플레이 앱에서 받지 않습니다 */
+    var vmsg = $('#voucherMsg');
+    if (vmsg) vmsg.textContent = '';
+    var restore = $('#btnRestorePurchases');
+    if (restore) restore.hidden = false;
+    var pnote = $('#playPurchaseNote');
+    if (pnote) pnote.hidden = false;
+    var card = $('#passCard');
+    if (card) {
+      var h = card.querySelector('.card-h h3');
+      if (h) h.textContent = '아이키 프리미엄';
+    }
+    /* 결제 모듈이 없는 예전 앱(v1.0.x·v1.1.1)이면 잠그지 않고 업데이트 안내만 보여 줍니다 */
+    if (playFree() && !playBillingReady() && pnote) {
+      pnote.textContent = '앱을 최신 버전(v1.1.5)으로 업데이트하면 Google Play에서 프리미엄을 결제할 수 있어요. 지금은 모든 기능을 무료로 쓸 수 있어요.';
+    }
+    /* Play가 주는 현지 가격·무료 체험 여부를 받아 요금제 카드를 다시 그립니다 */
+    if (window.AKBilling && window.AKBilling.supported()) {
+      window.AKBilling.details().then(function () { renderPlans(); });
+    }
   }
 
   /* ─────────── 시작 ─────────── */
@@ -2232,6 +2421,7 @@
     $('#appVersion').textContent = APP.version;
     bind();
     bindMeasure();
+    applyPlayMode();
     renderKidBar();
     renderChrome();
     var hash = (location.hash || '').replace('#', '');
@@ -2246,7 +2436,10 @@
     }
     startSplash();
 
-    window.__aikey = { state: state, render: refreshAll, go: go, buildReport: buildReport, version: APP.version };
+    window.__aikey = { state: state, render: refreshAll, go: go, buildReport: buildReport, version: APP.version,
+      isPremium: isPremium, openPay: openPay, openPlayPay: openPlayPay,
+      playBuy: playBuy, restorePlay: restorePlay, renderPlans: renderPlans,
+      play: PLAY, playFree: playFree, billing: function () { return window.AKBilling || null; } };
     window.__akMeasure = {
       open: openMeasure, show: msShow, calc: measureCalc, state: M,
       loadImage: loadMeasureImage, setRef: setRef, save: saveMeasureRecord,

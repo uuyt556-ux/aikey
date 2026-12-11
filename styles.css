@@ -562,8 +562,16 @@ img { max-width: 100%; display: block; }
   .kid-pill { max-width: 130px; }
 }
 
-/* 구글 플레이 빌드(?channel=play) 에서는 결제 UI 숨김 */
-.channel-play .pass-card { display: none !important; }
+/* 구글 플레이 빌드(?channel=play) 에서는 계좌이체·이용권 코드를 받지 않습니다(플레이 결제 정책).
+   요금제 카드와 결제 모달은 Google Play 인앱결제(billing.js) 화면으로 씁니다. */
+.channel-play .voucher-row,
+.channel-play #voucherMsg { display: none !important; }
+.channel-play .plan .p-trial { color: var(--mint-d, #17967B); font-weight: 700; }
+.p-trial { display: block; font-size: 10.5px; color: var(--mint-d, #17967B); margin-top: 1px; }
+.btn.block { display: flex; width: 100%; }
+#payPlay .fine { margin: 6px 0 14px; text-align: left; line-height: 1.6; }
+#payPlay .btn.block { margin: 4px 0 10px; }
+#playPurchaseNote { margin: 10px 0 0; }
 
 /* ══════════════════ 카메라로 키 재기 (v1.1) ══════════════════ */
 .measure-cta { display: flex; align-items: center; gap: 11px; background: linear-gradient(120deg, #EFFBF6, #EEF7FF); }
