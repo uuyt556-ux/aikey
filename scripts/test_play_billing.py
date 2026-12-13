@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""아이키 v1.1.5 — Google Play 인앱결제(billing.js) 로컬 검사
+"""아이키 v1.1.6 — Google Play 인앱결제(billing.js) 로컬 검사
 
 - 웹 모드(?channel 없음): 계좌이체·이용권 코드 흐름이 그대로인지
 - 플레이 앱 모드(?channel=play, 결제 API 없는 환경): 레거시 무료·상품 카드·안내·게이트
@@ -17,7 +17,7 @@ import threading
 
 from playwright.sync_api import sync_playwright
 
-ROOT = "/workspace/work/aikey-iap"
+ROOT = "/workspace/work/aikey-proxy"
 PORT = 8891
 CHROME = "/workspace/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome"
 results = []
@@ -148,9 +148,9 @@ def main():
         # ── 1. 웹 모드: 계좌이체·이용권 코드 그대로 ──
         ctx, page, errors = new_page(browser, base)
         check("웹: 콘솔 오류 없음", not errors, errors[:3])
-        check("웹: 버전 표시 1.1.5", page.evaluate("__aikey.version") == "1.1.5",
+        check("웹: 버전 표시 1.1.5", page.evaluate("__aikey.version") == "1.1.6",
               page.evaluate("__aikey.version"))
-        check("웹: 화면 버전 문구", page.locator("#appVersion").inner_text() == "1.1.5")
+        check("웹: 화면 버전 문구", page.locator("#appVersion").inner_text() == "1.1.6")
         check("웹: 플레이 모드 아님", page.evaluate("__aikey.play") is False)
         check("웹: 무료 회원", page.evaluate("__aikey.isPremium()") is False)
         page.evaluate("__aikey.go('settings')")
