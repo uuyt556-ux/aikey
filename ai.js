@@ -4,6 +4,8 @@
    · 후보 4개: 최신 3.x 1개 + gemini-2.5-flash-lite + gemini-2.0-flash + gemini-flash-latest
    · 429 / 5xx / timeout / 네트워크 오류 / 모델 사라짐 → 모두 다음 모델로 폴백
    · 요청 1건 8초 상한 · 전체 20초 상한 · 성공 모델 7일 기억
+   · 본인 키가 없고 이용권(프리미엄)이 있으면 서버 프록시로 AI를 쓴다 (v1.1.6)
+     - 본인 키가 있으면 언제나 본인 키를 먼저 쓴다
    · 사용자 화면에는 상태 코드 없이 부드러운 안내만
    ============================================================ */
 (function (global) {
@@ -27,7 +29,9 @@
     busy: 'AI 연결이 잠시 안 돼 규칙 기반으로 정리했어요.',
     key: 'API 키가 맞지 않는 것 같아요. 설정에서 키를 다시 확인해 주세요.',
     net: '인터넷 연결이 잠시 끊겼어요. 규칙 기반으로 정리했어요.',
-    none: '지금은 AI를 쓰기 어려워 규칙 기반으로 정리했어요.'
+    none: '지금은 AI를 쓰기 어려워 규칙 기반으로 정리했어요.',
+    limit: '오늘 무료 AI 사용 횟수를 다 썼어요. 내일 다시 쓰시거나, 설정에서 내 Gemini 키를 넣으면 바로 무제한으로 쓸 수 있어요.',
+    proxyAuth: '이용권 AI 연결을 확인하지 못했어요. 앱을 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.'
   };
 
   function sget(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } }
@@ -35,6 +39,38 @@
   function lget(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lset(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function fp(key) { return String(key || '').slice(-6); }
+
+  /* ── 키 없는 AI (프록시) ─────────────────────────────────
+     proxy.js 가 배포 주소를 채우면 ready() 가 true 다. 본인 키가 없을 때만 쓴다. */
+  function proxyOn() {
+    try { return !!(global.AKProxy && global.AKProxy.ready && global.AKProxy.ready()); } catch (e) { return false; }
+  }
+  async function proxyCall(body, opts) {
+    if (!proxyOn()) throw friendlyError('none');
+    var ms = Math.max(8000, (opts && opts.ms ? opts.ms : TIMEOUT) + 8000);
+    var r = null;
+    try { r = await global.AKProxy.post(body, { timeout: ms }); }
+    catch (e) { throw friendlyError('net'); }
+    var st = (r && r.status) || 0;
+    var code = (r && r.json && r.json.error && r.json.error.code) || '';
+    if (r && r.ok && r.json && typeof r.json.text === 'string') {
+      return { model: r.json.model || 'proxy', text: r.json.text, tried: [], viaProxy: true, quota: r.json.quota || null };
+    }
+    if (st === 429) {
+      var e1 = friendlyError(code === 'DAILY_LIMIT' ? 'none' : 'busy');
+      e1.message = code === 'DAILY_LIMIT' ? MSG.limit : 'AI 요청이 잠시 몰려 응답하지 않아요. 잠시 후 다시 시도해 주세요.';
+      e1.kind = code === 'DAILY_LIMIT' ? 'limit' : 'busy';
+      throw e1;
+    }
+    if (st === 401 || st === 403) {
+      var e2 = friendlyError('key');
+      e2.message = MSG.proxyAuth;
+      e2.kind = 'proxyAuth';
+      throw e2;
+    }
+    if (st === 413) { var e3 = friendlyError('none'); e3.message = '녹음·사진이 너무 커요. 조금 작게 다시 시도해 주세요.'; throw e3; }
+    throw friendlyError('busy');
+  }
 
   function rank(id) {
     var n = String(id || '').replace(/^models\//, '');
@@ -167,6 +203,8 @@
 
   /* 429 · 5xx · timeout · 네트워크 · 모델 사라짐 → 다음 후보로 자동 폴백 */
   async function tryModels(key, body, models, opts) {
+    /* 키 없는 AI — 본인 키가 없을 때만 프록시로 (모델 폴백은 서버가 한다) */
+    if (opts && opts.proxy) return proxyCall(body, opts);
     var deadline = (opts && opts.deadline) || (Date.now() + DEADLINE);
     var tried = [], lastStatus = 0, lastMsg = '', netFail = false, keyFail = false;
 
@@ -239,8 +277,9 @@
 
   async function callJson(key, body) {
     var deadline = Date.now() + DEADLINE;
-    var c = await candidates(key);
-    var r = await tryModels(key, body, c.list, { deadline: deadline });
+    var useProxy = !key && proxyOn();
+    var c = useProxy ? { list: ['proxy'], all: ['proxy'] } : await candidates(key);
+    var r = await tryModels(key, body, c.list, { deadline: deadline, proxy: useProxy });
 
     /* 목록을 새로 받아 아직 안 써 본 후보로 한 번 더 (시간이 남았을 때만) */
     if (!r.model && !r.key && (deadline - Date.now()) > 5000) {
@@ -295,14 +334,20 @@
 
   /* 연결 테스트: 후보를 앞에서부터 시도 (전체 상한 안에서) */
   async function test(key) {
-    if (!key || key.length < 20) throw friendlyError('key');
-    var deadline = Date.now() + DEADLINE;
-    var c = await candidates(key);
-    if (!c.list.length) throw friendlyError('none');
     var body = {
       contents: [{ role: 'user', parts: [{ text: '연결 확인. "아이키 연결됨"이라고만 답해.' }] }],
       generationConfig: { temperature: 0, maxOutputTokens: 32 }
     };
+    /* 키가 없어도 이용권(프록시)이 있으면 그 연결을 확인한다 */
+    if (!key) {
+      if (!proxyOn()) throw friendlyError('key');
+      var rp = await proxyCall(body, { ms: TIMEOUT });
+      return { model: rp.model, candidates: 0, viaProxy: true };
+    }
+    if (key.length < 20) throw friendlyError('key');
+    var deadline = Date.now() + DEADLINE;
+    var c = await candidates(key);
+    if (!c.list.length) throw friendlyError('none');
     var lastMsg = '';
     for (var i = 0; i < c.list.length; i++) {
       if (deadline - Date.now() < 600) break;
@@ -318,6 +363,7 @@
     TIMEOUT: TIMEOUT, DEADLINE: DEADLINE, MSG: MSG,
     coach: coach, scanSheet: scanSheet, test: test,
     discover: discover, candidates: candidates, tryModels: tryModels,
+    proxyOn: proxyOn,
     extractJson: extractJson, readAnswer: readAnswer, FALLBACK: FALLBACK, HARD: HARD
   };
 })(typeof window !== 'undefined' ? window : globalThis);

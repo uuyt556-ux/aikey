@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-title" content="아이키">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="styles.css?v=1.1.5">
+<link rel="stylesheet" href="styles.css?v=1.1.6">
 </head>
 <body>
 
@@ -235,6 +235,7 @@
           <button class="btn ghost" id="btnClearKey" type="button">삭제</button>
         </div>
         <p class="key-status" id="keyStatus">아직 연결하지 않았어요.</p>
+        <p class="fine" id="aiModeNote">내 키를 넣으면 AI 코칭·검진표 인식을 써요.</p>
         <p class="fine">키는 이 기기 브라우저에만 저장되고 서버로 보내지 않아요. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">무료 키 발급받기 ↗</a></p>
       </div>
 
@@ -261,7 +262,7 @@
       </div>
 
       <div class="card about-card">
-        <div class="about-brand"><img src="icon-192.png" alt=""><div><b>아이키</b><span>AiKey · v<span id="appVersion">1.1.5</span></span></div></div>
+        <div class="about-brand"><img src="icon-192.png" alt=""><div><b>아이키</b><span>AiKey · v<span id="appVersion">1.1.6</span></span></div></div>
         <p class="fine">우리 아이 키 성장의 모든 열쇠.</p>
         <div class="about-links">
           <a href="privacy.html">개인정보처리방침</a>
@@ -678,11 +679,28 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="data.js?v=1.1.5"></script>
-<script src="chart.js?v=1.1.5"></script>
-<script src="coach.js?v=1.1.5"></script>
-<script src="ai.js?v=1.1.5"></script>
-<script src="billing.js?v=1.1.5"></script>
-<script src="app.js?v=1.1.5"></script>
+<!-- ══════════ AI 사용 방법 선택 (v1.1.6) ══════════ -->
+<div class="modal-backdrop" id="aiChoiceBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="aiChoiceTitle">
+    <button class="icon-btn modal-x" id="aiChoiceClose" type="button" aria-label="닫기">✕</button>
+    <h2 id="aiChoiceTitle">키 없이도 AI를 쓸 수 있어요</h2>
+    <p class="modal-plan">기본 코칭은 무료예요. 정밀 코칭·검진표 인식은 아래에서 골라 주세요.</p>
+    <ol class="pay-steps" style="margin-top:10px">
+      <li><b>이용권(프리미엄)</b>을 열면 내 키 없이 AI 청밀 코칭·검진표 인식을 바로 써요. 월간은 7일 무료 체험이 있어요.</li>
+      <li><b>내 Gemini API 키</b>를 넣으면 무료로 AI를 쓸 수 있어요. (AI Studio에서 무료 발급)</li>
+    </ol>
+    <button class="btn primary block" id="aiChoiceTrial" type="button">7일 무료 체험 · 이용권으로 바로 쓰기</button>
+    <button class="btn soft block" id="aiChoiceKey" type="button">내 Gemini 키 입력하기</button>
+    <button class="btn ghost block" id="aiChoiceRule" type="button">기본 코칭 보기</button>
+  </div>
+</div>
+
+<script src="data.js?v=1.1.6"></script>
+<script src="chart.js?v=1.1.6"></script>
+<script src="coach.js?v=1.1.6"></script>
+<script src="proxy.js?v=1.1.6"></script>
+<script src="ai.js?v=1.1.6"></script>
+<script src="billing.js?v=1.1.6"></script>
+<script src="app.js?v=1.1.6"></script>
 </body>
 </html>

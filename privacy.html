@@ -71,12 +71,13 @@
   </div>
 
   <div class="card">
-    <h2>4. Gemini AI 연결 (선택)</h2>
-    <p>설정에서 <b>본인의 Google Gemini API 키</b>를 넣은 경우에만, AI 코칭과 검진표 사진 인식을 위해 다음 정보가 Google 생성형 AI API로 전송됩니다: 아이의 월령·성별·키·몸무게·백분위·성장 속도·습관 달성률, 그리고 사용자가 고른 검진표 사진.</p>
+    <h2>4. Gemini AI 연결 (선택 · 이용권)</h2>
+    <p>AI 정밀 코칭과 검진표 사진 인식을 쓸 때만, 다음 정보가 Google 생성형 AI API로 전송됩니다: 아이의 월령·성별·키·몸무게·백분위·성장 속도·습관 달성률, 그리고 사용자가 고른 검진표 사진.</p>
     <ul>
-      <li>API 키는 기기 브라우저에만 저장되며 원철프로그램연구소로 전송되지 않습니다.</li>
-      <li>전송된 내용의 처리는 Google의 API 약관을 따릅니다.</li>
-      <li>키를 넣지 않아도 규칙 기반 코칭을 포함한 모든 기본 기능이 동작합니다.</li>
+      <li><b>내 Gemini API 키를 넣은 경우</b>: 키는 기기 브라우저에만 저장되고 원철프로그램연구소로 전송되지 않습니다.</li>
+      <li><b>이용권(프리미엄)으로 키 없이 쓰는 경우</b>: 같은 요청이 앱의 중계 서버(Cloudflare Workers)를 거쳐 Google Gemini로 전달됩니다. 중계 서버는 <b>내용을 저장하지 않고 전달만</b> 하며, 하루 사용 횟수를 세기 위해 설치별 무작위 식별자와 호출 횟수만 하루 동안 보관합니다.</li>
+      <li>전송된 내용의 처리는 Google의 API 약관과 <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare 개인정보처리방침</a>을 따릅니다. 학습에 쓰이지 않도록 유료 API 등급을 사용합니다.</li>
+      <li>키도 이용권도 없으면 AI 코칭·사진 인식은 쓰지 않고, 규칙 기반 코칭을 포함한 모든 기본 기능이 동작합니다.</li>
     </ul>
   </div>
 
@@ -101,7 +102,7 @@
   <div class="card">
     <h2>8. 문의</h2>
     <p>원철프로그램연구소 · <a href="mailto:uuyt556@gmail.com">uuyt556@gmail.com</a></p>
-    <p class="fine">시행일 2026년 12월 11일 · 버전 1.1.0</p>
+    <p class="fine">시행일 2026년 12월 13일 · 버전 1.1.1</p>
   </div>
 
   <a class="back" href="./">← 아이키로 돌아가기</a>

@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP = { name: '아이키', en: 'AiKey', version: '1.1.5', contact: 'uuyt556@gmail.com' };
+  var APP = { name: '아이키', en: 'AiKey', version: '1.1.6', contact: 'uuyt556@gmail.com' };
 
   /* ─────────── 구글 플레이(TWA) 빌드 여부 ───────────
      플레이 정책상 앱 안에서 계좌이체 같은 외부 결제를 팔 수 없습니다.
@@ -666,6 +666,14 @@
 
     $('#apiKey').value = state.apiKey || '';
     updateKeyStatus();
+    var modeNote = $('#aiModeNote');
+    if (modeNote) {
+      modeNote.textContent = state.apiKey
+        ? '내 키로 AI 코칭·검진표 인식을 써요. (이 기기에만 저장)'
+        : (proxyAllowed() ? '이용권이 있어서 내 키 없이 AI를 써요. 하루 30회까지이고, 내 키를 넣으면 무제한이에요.'
+          : (proxyReady() ? '내 키를 넣으면 AI 코칭·검진표 인식을 써요. 이용권(프리미엄)이 있으면 키 없이도 바로 써요.'
+            : '내 키를 넣으면 AI 코칭·검진표 인식을 써요.'));
+    }
 
     /* 이용권 */
     var desc = $('#passDesc');
@@ -727,12 +735,28 @@
     if (state.apiKey) {
       st.className = 'key-status ok';
       st.textContent = '키가 저장돼 있어요 (' + state.apiKey.slice(-4) + '). 연결 테스트로 확인해 보세요.';
+    } else if (proxyAllowed()) {
+      st.className = 'key-status ok';
+      st.textContent = '이용권 AI로 연결돼 있어요. 내 키 없이 바로 쓸 수 있어요.';
     } else {
       st.className = 'key-status';
       st.textContent = '아직 연결하지 않았어요.';
     }
     var hint = $('#scanHint');
-    if (hint) hint.textContent = state.apiKey ? '검진표 사진을 고르면 AI가 측정일·키·몸무게를 읽어 채워 드려요.' : '사진 인식은 설정에서 Gemini 키를 연결하면 쓸 수 있어요.';
+    if (hint) hint.textContent = (state.apiKey || proxyAllowed())
+      ? '검진표 사진을 고르면 AI가 측정일·키·몸무게를 읽어 채워 드려요.'
+      : '사진 인식은 내 Gemini 키를 연결하거나 이용권을 열면 쓸 수 있어요.';
+  }
+
+  /* ─────────── AI 사용 방법 선택 시트 (v1.1.6) ─────────── */
+  function openAiChoice() {
+    var bd = $('#aiChoiceBackdrop');
+    if (!bd) { toast('설정에서 이용권을 열거나 내 Gemini 키를 넣으면 AI를 쓸 수 있어요.', true, 5000); go('settings'); return; }
+    bd.hidden = false;
+  }
+  function closeAiChoice() {
+    var bd = $('#aiChoiceBackdrop');
+    if (bd) bd.hidden = true;
   }
 
   /* ─────────── 이용권 ─────────── */
@@ -744,6 +768,14 @@
   }
   function playFree() { return PLAY_FREE || (PLAY && PLAY_LEGACY_FREE && !playBillingReady()); }
   function isPremium() { return playFree() || !!state.pass; }
+  /* ── 키 없는 AI (v1.1.6) ─────────────────────────────────
+     · 내 Gemini 키가 있으면   → 본인 키로 AI (무료 회원도)
+     · 키가 없고 이용권이 있으면 → 서버 프록시로 AI (키 입력 없이)
+     · 둘 다 없으면            → 선택 안내 시트 */
+  function proxyReady() {
+    try { return !!(window.AKProxy && window.AKProxy.ready && window.AKProxy.ready()); } catch (e) { return false; }
+  }
+  function proxyAllowed() { return !!(state.pass && proxyReady()); }
   function vHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
@@ -1146,14 +1178,15 @@
   async function deepCoach() {
     var p = currentProfile();
     if (!p) return;
-    if (!isPremium()) { toast('AI 정밀 코칭은 이용권(프리미엄) 기능이에요. 기본 코칭은 계속 무료로 써요.', true, 4200); go('settings'); return; }
-    if (!state.apiKey) { toast('설정에서 Gemini API 키를 먼저 연결해 주세요.', true, 3800); go('settings'); return; }
+    var hasKey = !!state.apiKey;
+    var viaProxy = !hasKey && proxyAllowed();
+    if (!hasKey && !viaProxy) { openAiChoice(); return; }
     var body = $('#coachSheetBody');
     var ctx = coachContext(p);
     body.innerHTML = '<div class="list-empty"><b>Gemini가 코칭을 만들고 있어요…</b>잠시만 기다려 주세요.</div>';
     openSheet('coachSheet', 'coachBackdrop');
     try {
-      var res = await AKGemini.coach(state.apiKey, ctx);
+      var res = await AKGemini.coach(hasKey ? state.apiKey : '', ctx);
       var data = res.data;
       data.mode = 'gemini';
       data.generatedAt = nowISO();
@@ -1164,9 +1197,11 @@
       toast('Gemini 코칭을 만들었어요.');
     } catch (e) {
       var fb = AKCoach.build(ctx);
-      var why = /API 키|권한/.test((e && e.message) || '')
-        ? 'API 키가 맞지 않는 것 같아요. 설정에서 키를 다시 확인해 주세요. 기본 코칭으로 보여 드릴게요.'
-        : 'AI 연결이 잠시 안 돼 규칙 기반으로 정리했어요. 기록을 바탕으로 한 기본 코칭이에요.';
+      var msg0 = (e && e.message) || '';
+      var why = (e && (e.kind === 'limit' || e.kind === 'proxyAuth')) ? msg0 + ' 기본 코칭으로 보여 드릴게요.'
+        : (/API 키|권한/.test(msg0)
+          ? 'API 키가 맞지 않는 것 같아요. 설정에서 키를 다시 확인해 주세요. 기본 코칭으로 보여 드릴게요.'
+          : 'AI 연결이 잠시 안 돼 규칙 기반으로 정리했어요. 기록을 바탕으로 한 기본 코칭이에요.');
       body.innerHTML = coachSheetHTML(fb, p) + '<div class="coach-caution">⚠️ ' + esc(why) + '</div>';
     }
   }
@@ -1351,11 +1386,13 @@
   async function scanSheet(file) {
     var p = currentProfile();
     if (!p) return;
-    if (!state.apiKey) { toast('설정에서 Gemini 키를 연결하면 검진표 사진을 읽어 드려요.', true, 4000); go('settings'); return; }
+    var hasKey = !!state.apiKey;
+    var viaProxy = !hasKey && proxyAllowed();
+    if (!hasKey && !viaProxy) { openAiChoice(); return; }
     toast('사진에서 키·몸무게를 읽는 중이에요…');
     try {
       var img = await compressImage(file, 1400, 0.8);
-      var res = await AKGemini.scanSheet(state.apiKey, img.data);
+      var res = await AKGemini.scanSheet(hasKey ? state.apiKey : '', img.data);
       var d = res.data || {};
       if (d.date) $('#recDate').value = d.date;
       if (d.height) $('#recH').value = d.height;
@@ -2208,20 +2245,38 @@
     });
     $('#btnTestKey').addEventListener('click', async function () {
       var v = $('#apiKey').value.trim() || state.apiKey;
-      if (!v) { toast('API 키를 먼저 입력해 주세요.', true); return; }
       var st = $('#keyStatus');
-      st.className = 'key-status'; st.textContent = '연결 확인 중… (4개 모델 순서로 시도)';
+      if (!v && !proxyReady()) { toast('API 키를 먼저 입력해 주세요.', true); return; }
+      st.className = 'key-status'; st.textContent = v ? '연결 확인 중… (4개 모델 순서로 시도)' : '이용권 AI 연결 확인 중…';
       try {
         var r = await AKGemini.test(v);
-        state.apiKey = v; set(K.key, v);
+        if (v) { state.apiKey = v; set(K.key, v); }
         st.className = 'key-status ok';
-        st.textContent = '연결됐어요! 사용 모델: ' + r.model + ' (후보 ' + r.candidates + '개)';
-        toast('Gemini 연결 성공');
+        st.textContent = r.viaProxy
+          ? '이용권 AI 연결됐어요! 사용 모델: ' + r.model
+          : '연결됐어요! 사용 모델: ' + r.model + ' (후보 ' + r.candidates + '개)';
+        toast(r.viaProxy ? '이용권 AI 연결 성공' : 'Gemini 연결 성공');
       } catch (e) {
         st.className = 'key-status err';
         st.textContent = e.message || '연결하지 못했어요.';
       }
     });
+
+    /* AI 사용 방법 선택 시트 */
+    if ($('#aiChoiceTrial')) $('#aiChoiceTrial').addEventListener('click', function () {
+      closeAiChoice();
+      var B = window.AKBilling;
+      if (B && B.supported()) { openPlayPay(B.TRIAL_SKU); return; }
+      go('settings');
+      toast('무료 체험은 플레이스토어에서 설치한 앱에서 열 수 있어요. 지금은 이용권을 열거나 내 Gemini 키를 넣어 주세요.', false, 5200);
+    });
+    if ($('#aiChoiceKey')) $('#aiChoiceKey').addEventListener('click', function () {
+      closeAiChoice(); go('settings');
+      setTimeout(function () { var el = $('#apiKey'); if (el) { try { el.focus(); } catch (e) {} } }, 380);
+    });
+    if ($('#aiChoiceClose')) $('#aiChoiceClose').addEventListener('click', closeAiChoice);
+    if ($('#aiChoiceRule')) $('#aiChoiceRule').addEventListener('click', function () { closeAiChoice(); toast('기본 코칭은 언제나 무료예요.'); });
+    if ($('#aiChoiceBackdrop')) $('#aiChoiceBackdrop').addEventListener('click', function (e) { if (e.target.id === 'aiChoiceBackdrop') closeAiChoice(); });
 
     /* 이용권 */
     $('#btnVoucher').addEventListener('click', function () {
@@ -2437,6 +2492,7 @@
     startSplash();
 
     window.__aikey = { state: state, render: refreshAll, go: go, buildReport: buildReport, version: APP.version,
+      openCoach: openCoach, deepCoach: deepCoach, proxyReady: proxyReady, proxyAllowed: proxyAllowed,
       isPremium: isPremium, openPay: openPay, openPlayPay: openPlayPay,
       playBuy: playBuy, restorePlay: restorePlay, renderPlans: renderPlans,
       play: PLAY, playFree: playFree, billing: function () { return window.AKBilling || null; } };
