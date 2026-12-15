@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""아이키 v1.1.7 라이브(woncheollab.com/aikey) 검증 — 캐시 무력화 포함
+"""아이키 v1.1.8 라이브(woncheollab.com/aikey) 검증 — 캐시 무력화 포함
 
-- 라이브 자원이 v1.1.7로 올라갔는지(서비스워커 캐시 갱신 포함)
+- 라이브 자원이 v1.1.8로 올라갔는지(서비스워커 캐시 갱신 포함)
 - 웹 모드 회귀: 계좌이체·이용권 코드 흐름
 - 플레이 모드: 상품 카드 3종·코드 UI 숨김·구매 복원 버튼
 - 플레이 모드 + Digital Goods 목: 7일 무료 체험 결제 → 프리미엄
@@ -87,16 +87,16 @@ def main():
         # ── 1. 웹 모드 ──
         ctx, page, errors = open_page(browser, LIVE + "?cb=web1")
         check("라이브 웹: 콘솔 오류 없음", not errors, errors[:3])
-        check("라이브 웹: 버전 1.1.7", page.evaluate("__aikey.version") == "1.1.7",
+        check("라이브 웹: 버전 1.1.8", page.evaluate("__aikey.version") == "1.1.8",
               page.evaluate("__aikey.version"))
-        check("라이브 웹: 화면 버전 문구", page.locator("#appVersion").inner_text() == "1.1.7")
+        check("라이브 웹: 화면 버전 문구", page.locator("#appVersion").inner_text() == "1.1.8")
         check("라이브 웹: 플레이 모드 아님", page.evaluate("__aikey.play") is False)
         page.wait_for_timeout(2500)   # 서비스워커 등록·캐시 갱신 대기
-        check("라이브 웹: SW 캐시 v1.1.7", page.evaluate("""async () => {
+        check("라이브 웹: SW 캐시 v1.1.8", page.evaluate("""async () => {
             if (!('caches' in window)) return 'no-caches';
             const keys = await caches.keys();
             return keys.join(',');
-        }""") .find("aikey-v1.1.7") >= 0, page.evaluate("""async () => {
+        }""") .find("aikey-v1.1.8") >= 0, page.evaluate("""async () => {
             const keys = await caches.keys(); return keys.join(',');
         }"""))
         check("라이브 웹: billing.js 로드", page.evaluate("!!window.AKBilling"))
@@ -114,10 +114,10 @@ def main():
         page.click("#payClose")
         page.screenshot(path="/workspace/work/aikey-iap/scripts/live-web-settings.png")
 
-        # 캐시 무력화: 새로고침해도 v1.1.7
+        # 캐시 무력화: 새로고침해도 v1.1.8
         page.reload(wait_until="load")
         page.wait_for_timeout(1500)
-        check("라이브 웹: 새로고침 후에도 1.1.7", page.evaluate("__aikey.version") == "1.1.7")
+        check("라이브 웹: 새로고침 후에도 1.1.8", page.evaluate("__aikey.version") == "1.1.8")
         ctx.close()
 
         # ── 2. 플레이 모드(결제 API 없음) ──

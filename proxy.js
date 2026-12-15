@@ -19,7 +19,7 @@
   var AI_PROXY_TOKEN = 'hd-ak-app-2026-1';
 
   var APP = 'aikey';
-  var APP_VERSION = '1.1.6';
+  var APP_VERSION = '1.1.8';
   var K_CLIENT = 'aikey.clientId';
   var K_QUOTA = 'aikey.proxyQuota';
 
