@@ -1,5 +1,5 @@
 /* 아이키 AiKey — service worker */
-var CACHE = 'aikey-v1.1.6';
+var CACHE = 'aikey-v1.1.7';
 var ASSETS = [
   './',
   './index.html',

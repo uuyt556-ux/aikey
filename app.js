@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP = { name: '아이키', en: 'AiKey', version: '1.1.6', contact: 'uuyt556@gmail.com' };
+  var APP = { name: '아이키', en: 'AiKey', version: '1.1.7', contact: 'uuyt556@gmail.com' };
 
   /* ─────────── 구글 플레이(TWA) 빌드 여부 ───────────
      플레이 정책상 앱 안에서 계좌이체 같은 외부 결제를 팔 수 없습니다.
@@ -1186,6 +1186,7 @@
     body.innerHTML = '<div class="list-empty"><b>Gemini가 코칭을 만들고 있어요…</b>잠시만 기다려 주세요.</div>';
     openSheet('coachSheet', 'coachBackdrop');
     try {
+      var res = await AKGemini.coach(hasKey ? state.apiKey : '', ctx);
       var res = await AKGemini.coach(hasKey ? state.apiKey : '', ctx);
       var data = res.data;
       data.mode = 'gemini';

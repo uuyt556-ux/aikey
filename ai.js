@@ -1,7 +1,8 @@
 /* ============================================================
    아이키 AiKey — Gemini 연결 (사용자 본인 API 키 · 선택 사항)
    · 키가 없어도 앱은 규칙 기반으로 100% 동작
-   · 후보 4개: 최신 3.x 1개 + gemini-2.5-flash-lite + gemini-2.0-flash + gemini-flash-latest
+   · 후보 5개: 성공 모델 → 3.x lite(2026-12 실측 0.7~0.9초) → 3.6-flash → 최신 3.x flash → flash 별칭
+     (2.5-flash-lite·2.0-flash 는 새 키에 404 — 옛 키용으로만 남김, v1.1.7)
    · 429 / 5xx / timeout / 네트워크 오류 / 모델 사라짐 → 모두 다음 모델로 폴백
    · 요청 1건 8초 상한 · 전체 20초 상한 · 성공 모델 7일 기억
    · 본인 키가 없고 이용권(프리미엄)이 있으면 서버 프록시로 AI를 쓴다 (v1.1.6)
@@ -14,15 +15,16 @@
   var BASE = 'https://generativelanguage.googleapis.com/v1beta';
   var TIMEOUT = 8000;        /* 요청 1건 상한 */
   var DEADLINE = 20000;      /* 한 번의 AI 요청 전체 상한 */
-  var MAX_TRY = 4;
+  var MAX_TRY = 5;
   var CACHE_KEY = 'aikey.models';
   var GOOD_KEY = 'aikey.modelGood';
   var TTL = 6 * 60 * 60 * 1000;          /* 모델 목록 6시간 캐시 */
   var GOOD_TTL = 7 * 24 * 60 * 60 * 1000; /* 성공 모델 7일 기억 */
 
-  /* 목록 조회가 실패해도 시도할 정적 후보 (2026-12 기준) */
-  var HARD = ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-flash-latest'];
-  var FALLBACK = ['gemini-3.5-flash'].concat(HARD);
+  /* 목록 조회가 실패해도 시도할 정적 후보 (2026-12 실측 순서 — 빠른 것부터) */
+  var HARD = ['gemini-2.5-flash-lite', 'gemini-2.0-flash'];   /* 옛 키에서만 살아 있는 예전 세대 */
+  var FALLBACK = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash',
+    'gemini-flash-latest'].concat(HARD);
   var SKIP = /(tts|image|imagen|embedding|embed|vision|learnlm|aqa|veo|native-audio|audio)/i;
 
   var MSG = {
@@ -139,34 +141,41 @@
     return found;
   }
 
-  /* 성공 모델이 7일 안이면 맨 앞, 그다음 최신 3.x 1개 + 고정 3개 = 4개 */
+  /* 후보 5개 — 성공 모델, 3.x lite, 3.6-flash, 최신 3.x flash, flash 별칭.
+     2026-12 실측: 3.x lite(3.5-flash-lite·flash-lite-latest)가 0.7~0.9초로 가장 빠르고,
+     2.5-flash-lite·2.0-flash·2.5-flash 는 새 키에 404('no longer available to new users'),
+     3.8-flash 는 503(혼잡), 3.7-flash 는 40초 넘게 지연. (v1.1.7) */
   async function candidates(key) {
     var f = fp(key);
     var good = lget(GOOD_KEY);
     var goodId = (good && good.fp === f && (Date.now() - (good.t || 0)) < GOOD_TTL) ? good.id : '';
     var found = await discover(key, false);
 
-    var gen3 = '';
-    for (var i = 0; i < found.length; i++) {
-      if (/^gemini-3/.test(found[i]) && !/preview|experimental/.test(found[i])) { gen3 = found[i]; break; }
-    }
-    if (!gen3) {
-      for (var j = 0; j < found.length; j++) {
-        if (/^gemini-(3|4)/.test(found[j])) { gen3 = found[j]; break; }
+    function pick3(kindWord) {
+      var re = new RegExp('^gemini-3\\.[0-9]+-' + kindWord + '$');
+      for (var i = 0; i < found.length; i++) {
+        if (re.test(found[i]) && !/preview|experimental/.test(found[i])) return found[i];
       }
+      for (var j = 0; j < found.length; j++) {
+        if (new RegExp('^gemini-[34]').test(found[j]) && found[j].indexOf(kindWord) !== -1) return found[j];
+      }
+      return '';
     }
-    if (!gen3) gen3 = FALLBACK[0];
+    var lite3 = pick3('flash-lite') || 'gemini-3.5-flash-lite';
+    var flash3 = pick3('flash');
+    var gen3 = lite3;
 
     var list = [], seen = {};
-    [goodId, gen3].concat(HARD).forEach(function (id) {
+    [goodId, lite3, 'gemini-flash-lite-latest', 'gemini-3.6-flash', flash3, 'gemini-flash-latest'].forEach(function (id) {
       id = String(id || '').replace(/^models\//, '');
       if (!id || seen[id]) return;
       seen[id] = true;
       list.push(id);
     });
 
+    /* 목록을 새로 받아 볼 때를 대비한 전체 후보 — 예전 세대는 맨 뒤 */
     var all = [], seen2 = {};
-    [goodId].concat(found, HARD).forEach(function (id) {
+    [goodId, lite3, 'gemini-flash-lite-latest'].concat(found, ['gemini-3.6-flash', flash3, 'gemini-flash-latest']).concat(HARD).forEach(function (id) {
       if (!id || seen2[id]) return;
       seen2[id] = true;
       all.push(id);
@@ -232,8 +241,9 @@
       lastStatus = res.status;
       var msg = errText(txt);
       lastMsg = msg || '';
-      if (res.status === 429 || res.status >= 500 || modelGone(res.status, msg)) {
-        continue; /* 다음 모델로 */
+      if (res.status === 429 || res.status >= 500 || modelGone(res.status, msg) ||
+        (res.status === 400 && /invalid argument/i.test(msg))) {
+        continue; /* 다음 모델로 (그 모델만 요청 형식을 거절한 400 포함, v1.1.7) */
       }
       if (res.status === 401 || res.status === 403 ||
         (res.status === 400 && /API key|API_KEY_INVALID|invalid api key/i.test(msg))) {
